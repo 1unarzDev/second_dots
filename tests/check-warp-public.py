@@ -16,7 +16,7 @@ class Discovery(unittest.TestCase):
     def test_discovers_public_physical_addresses_and_ignores_private_mesh_virtual(self):
         addresses = [
             {"ifname": "ens3", "addr_info": [
-                {"family": "inet", "local": "203.0.113.10", "prefixlen": 32, "scope": "global"},
+                {"family": "inet", "local": "9.9.9.9", "prefixlen": 32, "scope": "global"},
                 {"family": "inet6", "local": "2001:db8::1", "prefixlen": 128, "scope": "global"},
             ]},
             {"ifname": "CloudflareWARP", "addr_info": [
@@ -33,11 +33,11 @@ class Discovery(unittest.TestCase):
                 {"family": "inet", "local": "100.96.0.30", "prefixlen": 32, "scope": "global"},
             ]},
         ]
-        self.assertEqual(m.public_addresses(addresses, 4), {"203.0.113.10/32": "ens3"})
+        self.assertEqual(m.public_addresses(addresses, 4), {"9.9.9.9/32": "ens3"})
         self.assertEqual(m.public_addresses(addresses, 6), {})
 
     def test_source_rules_are_exact_host_prefixes(self):
-        self.assertEqual(m._rule_source({"src": "203.0.113.10", "srclen": 32}, 4), "203.0.113.10/32")
+        self.assertEqual(m._rule_source({"src": "9.9.9.9", "srclen": 32}, 4), "9.9.9.9/32")
         self.assertEqual(m._rule_source({"src": "2001:db8::1", "srclen": 128}, 6), "2001:db8::1/128")
 
 
@@ -47,11 +47,11 @@ class Reconcile(unittest.TestCase):
             if args[1] == "-4":
                 if "addr" in args:
                     return json.dumps([{"ifname": "ens3", "addr_info": [
-                        {"family": "inet", "local": "203.0.113.10", "scope": "global"}]}])
+                        {"family": "inet", "local": "9.9.9.9", "scope": "global"}]}])
                 if "route" in args:
                     return json.dumps([{"table": "main", "dev": "ens3"}])
                 return json.dumps([{"priority": m.PRIORITY, "protocol": str(m.PROTOCOL),
-                                     "table": "main", "src": "203.0.113.10", "srclen": 32}])
+                                     "table": "main", "src": "9.9.9.9", "srclen": 32}])
             if "addr" in args or "route" in args:
                 return "[]"
             return "[]"
@@ -63,7 +63,7 @@ class Reconcile(unittest.TestCase):
             if args[1] == "-4":
                 if "addr" in args:
                     return json.dumps([{"ifname": "ens3", "addr_info": [
-                        {"family": "inet", "local": "203.0.113.10", "scope": "global"}]}])
+                        {"family": "inet", "local": "9.9.9.9", "scope": "global"}]}])
                 return json.dumps([{"priority": m.PRIORITY, "protocol": str(m.PROTOCOL),
                                      "table": "main", "src": "198.51.100.2", "srclen": 32}])
             if "addr" in args:
@@ -73,7 +73,7 @@ class Reconcile(unittest.TestCase):
             m._reconcile()
             calls = [call.args[0] for call in execute.call_args_list]
             self.assertEqual([call[3] for call in calls], ["add", "del"])
-            self.assertIn("203.0.113.10/32", calls[0])
+            self.assertIn("9.9.9.9/32", calls[0])
             self.assertIn("198.51.100.2/32", calls[1])
             self.assertTrue(all("default" not in call for call in calls))
 
@@ -92,9 +92,9 @@ class Reconcile(unittest.TestCase):
         good = json.dumps([{"table": "main", "dev": "ens3"}])
         bad = json.dumps([{"table": "65743", "dev": "CloudflareWARP"}])
         with patch.object(m, "run", return_value=good):
-            self.assertTrue(m._route_probe("-4", "203.0.113.10/32", "ens3"))
+            self.assertTrue(m._route_probe("-4", "9.9.9.9/32", "ens3"))
         with patch.object(m, "run", return_value=bad):
-            self.assertFalse(m._route_probe("-4", "203.0.113.10/32", "ens3"))
+            self.assertFalse(m._route_probe("-4", "9.9.9.9/32", "ens3"))
 
 
 if __name__ == "__main__":
