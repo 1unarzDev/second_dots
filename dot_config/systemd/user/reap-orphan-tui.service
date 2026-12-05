@@ -1,0 +1,6 @@
+[Unit]
+Description=Reap CPU-spinning orphaned yazi/cx
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/reap-orphan-tui

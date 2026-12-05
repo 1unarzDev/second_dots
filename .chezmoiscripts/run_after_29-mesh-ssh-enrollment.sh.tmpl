@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -u
+# This is deliberately retryable: a peer may be offline during chezmoi apply.
+# Only public keys are sent; private keys never leave this device.
+"$HOME/.local/bin/mesh-ssh-enroll" || true

@@ -41,9 +41,8 @@
         "idle": {
             "inhibitWhenAudio": false,
             "inhibitWhenCharging": false,
-            "lockBeforeSleep": {{ if eq .chezmoi.hostname "innovation" }}false{{ else }}true{{ end }},
+            "lockBeforeSleep": true,
             "timeouts": [
-{{- if ne .chezmoi.hostname "innovation" }}
                 {
                     "idleAction": "lock",
                     "inhibitWhenAudio": false,
@@ -58,11 +57,10 @@
                 },
                 {
                     "idleAction": [
-                        "suspendThenHibernate"
+                        "suspend"
                     ],
                     "timeout": 1800
                 }
-{{- end }}
             ]
         }
     },
@@ -93,10 +91,11 @@
                 "id": "dnd"
             },
             {
-                "enabled": true,
+                "enabled": {{ .warp }},
                 "id": "vpn"
             }
         ],
+{{- if .warp }}
         "vpn": {
             "enabled": true,
             "provider": [
@@ -117,5 +116,9 @@
             ],
             "selectedProvider": "warp"
         }
-    }
+{{- else }}
+        "vpn": {
+            "enabled": false
+        }
+{{ end }}    }
 }

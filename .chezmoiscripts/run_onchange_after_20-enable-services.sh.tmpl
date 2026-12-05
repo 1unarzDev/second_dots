@@ -3,5 +3,7 @@ set -euo pipefail
 {{ includeTemplate "setup-service.sh" . }}
 echo "==> Enabling system services..."
 {{ range .services.system -}}
+{{ if or $.warp (ne . "warp-svc") -}}
 ensure_service system {{ . | quote }}
+{{ end -}}
 {{ end -}}

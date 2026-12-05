@@ -1,0 +1,6 @@
+{{- /* Owner network inventory as JSON. Private: read from the device, never committed. */ -}}
+{{- if hasKey . "network" -}}
+{{ .network | toJson }}
+{{- else -}}
+{{ include (joinPath .chezmoi.homeDir ".config/chezmoi/network.json") | fromJson | toJson }}
+{{- end -}}

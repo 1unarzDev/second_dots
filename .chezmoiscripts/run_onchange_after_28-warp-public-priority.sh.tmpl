@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Keep replies from public services on their physical interface while WARP
+# continues to carry ordinary Internet traffic. The helper discovers public
+# addresses dynamically and never hard-codes a server address.
+# {{ include "dot_local/bin/executable_warp-public-priority" | sha256sum }}
+sudo "$HOME/.local/bin/warp-public-priority" --install

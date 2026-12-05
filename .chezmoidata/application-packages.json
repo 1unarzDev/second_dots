@@ -1,0 +1,70 @@
+{
+  "applicationPackages": {
+    "pacman": [
+      "adw-gtk-theme",
+      "bat",
+      "cava",
+      "cloudflared",
+      "cmatrix",
+      "cups-pk-helper",
+      "docker-buildx",
+      "firefox",
+      "frameworkintegration",
+      "freerdp",
+      "gst-plugin-pipewire",
+      "gtk-vnc",
+      "htop",
+      "kicad",
+      "lazygit",
+      "libpulse",
+      "libvncserver",
+      "libxml2-legacy",
+      "mpv",
+      "nextcloud-client",
+      "nmap",
+      "obs-studio",
+      "obsidian",
+      "openrgb",
+      "pipewire-alsa",
+      "pipewire-audio",
+      "pipewire-jack",
+      "pipewire-pulse",
+      "polkit-gnome",
+      "remmina",
+      "rustup",
+      "sof-firmware",
+      "system-config-printer",
+      "testdisk",
+      "tmux",
+      "usbmuxd",
+      "vulkan-tools",
+      "wpa_supplicant",
+      "ydotool",
+      "zram-generator"
+    ],
+    "aur": [
+      "audio-recorder",
+      "cura-bin",
+      "darkly-bin",
+      "digilent.waveforms",
+      "dotnet-sdk-bin",
+      "gconf",
+      "iloader-bin",
+      "jdk",
+      "mpris-scrobbler",
+      "pwvucontrol",
+      "qtengine",
+      "spicetify-marketplace-bin",
+      "sunshine-bin",
+      "termius-bin",
+      "unityhub",
+      "vesktop-bin",
+      "visual-studio-code-bin"
+    ]
+  },
+  "warpPackages": {
+    "aur": [
+      "cloudflare-warp-bin"
+    ]
+  }
+}

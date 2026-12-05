@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Merge explicitly supplied mesh keys into this account's authorized_keys."""
+import base64
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+
+MAX_INPUT = 65536
+MAX_KEYS = 32
+TAG = "mesh-ssh:"
+
+
+def fail(message):
+    raise SystemExit(message)
+
+
+def main():
+    if os.getuid() == 0:
+        fail("Run as the destination SSH account, not root")
+    raw = __import__("sys").stdin.buffer.read(MAX_INPUT + 1)
+    if len(raw) > MAX_INPUT:
+        fail("Public-key enrollment exceeds limit")
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        fail("Invalid public-key enrollment")
+    keys = data.get("keys") if isinstance(data, dict) else None
+    if data.get("version") != 1 or not isinstance(keys, dict) or not 1 <= len(keys) <= MAX_KEYS:
+        fail("Invalid public-key enrollment")
+    managed = {}
+    for device, public in keys.items():
+        if not isinstance(device, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", device):
+            fail("Invalid mesh identity")
+        parts = public.split()
+        if len(parts) != 2 or parts[0] != "ssh-ed25519":
+            fail("Only explicit Ed25519 public keys are supported")
+        try:
+            decoded = base64.b64decode(parts[1], validate=True)
+        except (ValueError, TypeError):
+            fail("Invalid Ed25519 public-key encoding")
+        if len(decoded) != 51 or decoded[:19] != b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20":
+            fail("Invalid Ed25519 public-key encoding")
+        managed[TAG + device] = "no-agent-forwarding,no-X11-forwarding " + public + " " + TAG + device
+
+    directory = Path.home() / ".ssh"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    meta = directory.lstat()
+    if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_mode & 0o022:
+        fail("Unsafe SSH directory")
+    lock = os.open(directory / ".mesh-ssh-enrollment.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        meta = os.fstat(lock)
+        if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_nlink != 1 or meta.st_mode & 0o022:
+            fail("Unsafe enrollment lock")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        target = directory / "authorized_keys"
+        try:
+            fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            previous = ""
+        else:
+            with os.fdopen(fd, "rb") as file:
+                meta = os.fstat(file.fileno())
+                if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_nlink != 1 or meta.st_mode & 0o022:
+                    fail("Unsafe authorized_keys")
+                content = file.read(262145)
+                if len(content) > 262144:
+                    fail("authorized_keys exceeds limit")
+                previous = content.decode("utf-8")
+        lines = previous.splitlines()
+        kept = [line for line in lines if not line.split() or line.split()[-1] not in managed]
+        merged = "\n".join(kept + list(managed.values())) + "\n"
+        temporary = None
+        try:
+            fd, temporary = tempfile.mkstemp(prefix=".mesh-authorized-", dir=directory)
+            with os.fdopen(fd, "w") as file:
+                file.write(merged)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, target)
+        finally:
+            if temporary:
+                Path(temporary).unlink(missing_ok=True)
+        print(json.dumps({"installed": sorted(keys), "preserved_unrelated": True}))
+    finally:
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    main()

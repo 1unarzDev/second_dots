@@ -1,0 +1,28 @@
+#!/bin/sh
+# SIGTERM yazi/cx orphans: own uid, PPID 1, no controlling tty, >90% CPU over a 5s sample.
+# Never touches anything with a tty or a live parent.
+me=$(id -u)
+snap() { for d in /proc/[0-9]*; do
+  [ -r "$d/stat" ] || continue
+  read -r line < "$d/stat" 2>/dev/null || continue
+  rest=${line##*) }; comm=${line#*(}; comm=${comm%)*}
+  case $comm in yazi|cx) ;; *) continue;; esac
+  set -- $rest   # $1 state $2 ppid $5 tty_nr $12 utime $13 stime
+  [ "$2" = 1 ] && [ "$5" = 0 ] || continue
+  [ "$(stat -c %u "$d")" = "$me" ] || continue
+  echo "${d#/proc/} $comm $(( ${12} + ${13} ))"
+done; }
+a=$(snap); [ -n "$a" ] || exit 0
+sleep 5
+hz=$(getconf CLK_TCK)
+echo "$a" | while read -r pid comm t0; do
+  b=$(snap | awk -v p="$pid" '$1==p{print $3}'); [ -n "$b" ] || continue
+  [ $(( (b - t0) * 100 / (5 * hz) )) -gt 90 ] || continue
+  logger -t reap-orphan-tui "SIGTERM $comm pid=$pid (ppid 1, no tty, >90% cpu)"
+  kill -TERM "$pid"
+  sleep 5
+  # same pid, same comm, still an orphan with no tty -> escalate
+  snap | awk -v p="$pid" -v c="$comm" '$1==p && $2==c{f=1} END{exit !f}' || continue
+  logger -t reap-orphan-tui "SIGKILL $comm pid=$pid (ignored SIGTERM)"
+  kill -KILL "$pid"
+done

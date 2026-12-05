@@ -1,0 +1,9 @@
+[filechooser]
+cmd=yazi-wrapper.sh
+default_dir=$HOME
+# Use a dedicated app ID to avoid Caelestia's opaque rule for regular Foot windows.
+# foot-chooser.sh matches Foot's background to the current Caelestia scheme so
+# Foot's matching alpha mode keeps Yazi transparent.
+env=TERMCMD={{ .chezmoi.homeDir }}/.config/xdg-desktop-portal-termfilechooser/foot-chooser.sh
+open_mode = suggested
+save_mode = last

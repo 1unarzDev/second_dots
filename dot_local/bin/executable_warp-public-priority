@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Keep replies sourced from public interface addresses on the main route table.
+
+Cloudflare WARP owns the ordinary default route.  A source rule for each
+globally routable address lets replies to services bound to that address leave
+through the interface that owns it, while unbound traffic and mesh addresses
+continue to follow WARP.
+"""
+import argparse
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+PRIORITY = 10497
+PROTOCOL = 243
+MAIN_TABLE = 254
+WARP_DEVICE = "CloudflareWARP"
+
+# These are either WARP/mesh address spaces or virtual networking devices. A
+# public address on a normal physical interface (ens3, enp5s0, bond0, etc.) is
+# intentionally discovered without a host-specific allow-list.
+IGNORED_NETWORKS = tuple(
+    ipaddress.ip_network(value)
+    for value in (
+        "100.96.0.0/12",              # Cloudflare mesh
+        "2606:4700:cf1:1000::/64",    # Cloudflare mesh IPv6
+        "192.0.0.0/24",               # IETF protocol assignments
+    )
+)
+IGNORED_DEVICE_PREFIXES = (
+    "docker", "veth", "br-", "virbr", "podman", "cni", "flannel",
+    "cilium", "wg", "tailscale", "zt", "tun", "tap", "sit", "gre",
+    "gretap", "ip6tnl", "ifb", "dummy", "macvlan", "macvtap", "ppp",
+    "cloudflare",
+)
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True)
+
+
+def _ignored_device(name):
+    lowered = (name or "").lower()
+    return (not lowered or lowered in ("lo", "loopback") or
+            lowered == WARP_DEVICE.lower() or
+            any(lowered.startswith(prefix) for prefix in IGNORED_DEVICE_PREFIXES))
+
+
+def _ignored_address(address):
+    try:
+        value = ipaddress.ip_address(address)
+    except ValueError:
+        return True
+    # is_global excludes private, link-local, loopback, multicast, CGNAT and
+    # documentation ranges, leaving only globally routable unicast addresses.
+    if not value.is_global or any(value.version == net.version and value in net
+                                  for net in IGNORED_NETWORKS):
+        return True
+    return False
+
+
+def public_addresses(addresses, family=None):
+    """Return {address/prefix: interface} for eligible global addresses."""
+    result = {}
+    wanted_family = {4: "inet", 6: "inet6"}.get(family, family)
+    for interface in addresses:
+        device = interface.get("ifname", "")
+        if _ignored_device(device):
+            continue
+        for address in interface.get("addr_info", []):
+            if wanted_family and address.get("family") != wanted_family:
+                continue
+            if address.get("scope") not in (None, "global"):
+                continue
+            local = address.get("local")
+            if _ignored_address(local):
+                continue
+            try:
+                value = ipaddress.ip_address(local)
+            except ValueError:
+                continue
+            prefix = value.max_prefixlen
+            network = str(ipaddress.ip_network(f"{value}/{prefix}", strict=False))
+            result[network] = device
+    return result
+
+
+def _rule_source(rule, family):
+    source = rule.get("src", rule.get("from"))
+    if source in (None, "all"):
+        return None
+    if "/" not in str(source):
+        length = rule.get("srclen", 32 if family == 4 else 128)
+        source = f"{source}/{length}"
+    try:
+        return str(ipaddress.ip_network(source, strict=False))
+    except ValueError:
+        return None
+
+
+def _is_ours(rule):
+    protocol = str(rule.get("protocol", ""))
+    table = rule.get("table")
+    return protocol == str(PROTOCOL) and table in ("main", MAIN_TABLE, str(MAIN_TABLE))
+
+
+def _snapshot(family):
+    number = 4 if family == "-4" else 6
+    addresses = json.loads(run("ip", family, "-j", "addr", "show"))
+    desired = public_addresses(addresses, number)
+    rules = json.loads(run("ip", family, "-details", "-j", "rule", "show"))
+    ours = set()
+    for rule in rules:
+        try:
+            priority = int(rule.get("priority"))
+        except (TypeError, ValueError):
+            priority = -1
+        if priority != PRIORITY:
+            continue
+        if not _is_ours(rule):
+            raise RuntimeError(
+                f"Priority {PRIORITY} is occupied by an unrelated {family} rule; refusing to modify it"
+            )
+        source = _rule_source(rule, number)
+        if source is None:
+            raise RuntimeError(
+                f"Priority {PRIORITY} contains an invalid public-source rule; refusing to modify it"
+            )
+        ours.add(source)
+    return family, number, desired, ours
+
+
+def _route_probe(family, source, device):
+    """Check that a source-bound route resolves through the owning interface."""
+    destination = "1.1.1.1" if family == "-4" else "2606:4700:4700::1111"
+    payload = json.loads(run("ip", family, "-j", "route", "get", "fibmatch",
+                             destination, "from", source.split("/", 1)[0]))
+    if not payload:
+        return False
+    route = payload[0]
+    table = route.get("table")
+    if table not in (None, "main", MAIN_TABLE, str(MAIN_TABLE)):
+        return False
+    selected = route.get("dev") or route.get("oif")
+    return bool(selected and selected == device and selected != WARP_DEVICE)
+
+
+def _reconcile(check=False):
+    # Take both snapshots before changing either family. This prevents a
+    # partially applied IPv4 update if the IPv6 priority is found occupied.
+    snapshots = [_snapshot("-4"), _snapshot("-6")]
+    healthy = True
+    changes = []
+    for family, number, desired, ours in snapshots:
+        missing, stale = set(desired) - ours, ours - set(desired)
+        if check:
+            route_failures = []
+            for source, device in sorted(desired.items()):
+                if source in missing or not _route_probe(family, source, device):
+                    route_failures.append(source)
+            print(f"{family}: {len(ours)} public-source rules; "
+                  f"missing={sorted(missing)} stale={sorted(stale)} "
+                  f"route_failures={sorted(route_failures)}")
+            healthy = healthy and not missing and not stale and not route_failures
+        else:
+            changes.append((family, missing, stale))
+    if not check:
+        # Add before removing so an address transition never loses replies.
+        for family, missing, stale in changes:
+            for source in sorted(missing):
+                subprocess.run(
+                    ["ip", family, "rule", "add", "priority", str(PRIORITY),
+                     "from", source, "lookup", "main", "protocol", str(PROTOCOL)],
+                    check=True)
+            for source in sorted(stale):
+                subprocess.run(
+                    ["ip", family, "rule", "del", "priority", str(PRIORITY),
+                     "from", source, "lookup", "main", "protocol", str(PROTOCOL)],
+                    check=True)
+    return healthy
+
+
+def reconcile(check=False):
+    if check:
+        return _reconcile(check=True)
+    with open("/run/warp-public-priority.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _reconcile()
+
+
+def _chown_root(path):
+    try:
+        os.chown(path, 0, 0)
+    except PermissionError:
+        raise RuntimeError("Installation must run as root so managed files are root-owned")
+
+
+def install():
+    destination = Path("/usr/local/libexec/warp-public-priority")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(Path(__file__).read_bytes())
+    destination.chmod(0o755)
+    _chown_root(destination)
+    service = Path("/etc/systemd/system/warp-public-priority.service")
+    service.write_text("""[Unit]
+Description=Preserve public source replies ahead of Cloudflare WARP
+Before=warp-svc.service
+After=network-pre.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/libexec/warp-public-priority --once
+ExecStart=/usr/local/libexec/warp-public-priority --daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+""")
+    service.chmod(0o644)
+    _chown_root(service)
+    dispatcher = Path("/etc/NetworkManager/dispatcher.d/90-warp-public-priority")
+    dispatcher.parent.mkdir(parents=True, exist_ok=True)
+    dispatcher.write_text("#!/bin/sh\nexec /usr/local/libexec/warp-public-priority --once\n")
+    dispatcher.chmod(0o755)
+    _chown_root(dispatcher)
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "warp-public-priority.service"], check=True)
+    subprocess.run(["systemctl", "restart", "warp-public-priority.service"], check=True)
+    for _ in range(10):
+        if reconcile(check=True):
+            return
+        time.sleep(1)
+    raise RuntimeError("Public source rules did not become ready")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    for name in ("check", "once", "daemon", "install"):
+        mode.add_argument("--" + name, action="store_true")
+    args = parser.parse_args()
+    if args.check:
+        return 0 if reconcile(check=True) else 1
+    if os.geteuid() != 0:
+        parser.error("This operation requires sudo; --check is read-only")
+    if args.install:
+        install()
+    elif args.once:
+        reconcile()
+    else:
+        while True:
+            reconcile()
+            time.sleep(5)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

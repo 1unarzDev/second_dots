@@ -1,7 +1,8 @@
 local vars = require("variables")
 local fn   = require("utils.functions")
 
--- Cursor variables hl.env("XCURSOR_THEME", vars.cursorTheme)
+-- Cursor variables
+hl.env("XCURSOR_THEME", vars.cursorTheme)
 hl.env("HYPRCURSOR_THEME", vars.cursorTheme)
 hl.env("XCURSOR_SIZE", vars.cursorSize)
 hl.env("HYPRCURSOR_SIZE", vars.cursorSize)
@@ -83,3 +84,11 @@ hl.bind("SUPER + O", fn.toggle("notes"))
 hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start caelestia-keep-awake.service")
 end)
+
+-- Per-host monitor layout lives in an unmanaged hypr-monitors.lua next to this file.
+local monitors = os.getenv("HOME") .. "/.config/caelestia/hypr-monitors.lua"
+local handle = io.open(monitors, "r")
+if handle then
+    handle:close()
+    require("hypr-monitors")
+end

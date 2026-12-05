@@ -3,7 +3,12 @@ set -g fish_key_bindings fish_vi_key_bindings
 
 # Developer tools use Fish autoload functions; initialization stays lazy.
 
-# Optional local credentials are deliberately unmanaged.
+# Optional local credentials are deliberately unmanaged.  Load the Access
+# file first so the shared provider secret wins if an older machine stored a
+# duplicate token there.
+if test -f ~/.config/claude/access.fish
+    source ~/.config/claude/access.fish
+end
 if test -f ~/.config/caelestia/.env.secrets
     source ~/.config/caelestia/.env.secrets
 end
@@ -36,8 +41,11 @@ function codex
     command codex $argv
 end
 
-# Claude Code needs service authentication in addition to its provider token.
-# Keep per-user Access credentials outside chezmoi and version control.
-if test -f ~/.config/claude/access.fish
-    source ~/.config/claude/access.fish
+# Refresh settings on every interactive invocation.  This handles rotated
+# gateway keys and long-lived tmux servers without patching Claude Code.
+function claude
+    if test -x ~/.local/bin/claude-auth-sync
+        ~/.local/bin/claude-auth-sync >/dev/null; or return 1
+    end
+    command claude $argv
 end

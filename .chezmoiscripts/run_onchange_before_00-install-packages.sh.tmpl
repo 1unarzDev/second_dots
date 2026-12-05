@@ -1,48 +1,84 @@
 #!/usr/bin/env bash
 # {{ include ".chezmoidata/packages.yaml" | sha256sum }}
-# {{ include ".chezmoidata/host-packages.json" | sha256sum }}
+# {{ include ".chezmoidata/application-packages.json" | sha256sum }}
+# features: apps={{ .personalApps }} warp={{ .warp }}
 
 set -euo pipefail
 
+if ! command -v pacman &>/dev/null; then
+    echo "==> These dotfiles install packages with pacman (Arch Linux); skipping package setup." >&2
+    exit 0
+fi
+
+failed=()
+
+# Install a batch in one transaction; if that fails, retry one by one so a
+# single renamed or conflicting package does not block the rest.
+install_batch() {
+    local tool=$1; shift  # may be "sudo pacman", so expand unquoted below
+    (($#)) || return 0
+    if ! $tool -S --needed --noconfirm "$@"; then
+        echo "==> Batch failed; retrying packages individually..." >&2
+        local package
+        for package in "$@"; do
+            $tool -S --needed --noconfirm "$package" || failed+=("$package")
+        done
+    fi
+}
+
+pacman_packages=(
+{{- range .packages.pacman }}
+  {{ . | quote }}
+{{- end }}
+{{- if .personalApps }}
+{{- range .applicationPackages.pacman }}
+  {{ . | quote }}
+{{- end }}
+{{- end }}
+)
+
+aur_packages=(
+{{- range .packages.aur }}
+  {{ . | quote }}
+{{- end }}
+{{- if .warp }}
+{{- range .warpPackages.aur }}
+  {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- if .personalApps }}
+{{- range .applicationPackages.aur }}
+  {{ . | quote }}
+{{- end }}
+{{- end }}
+)
+
+echo "==> Updating the system..."
+sudo pacman -Syu --noconfirm
+
 echo "==> Installing official pacman packages..."
-sudo pacman -Syu --needed --noconfirm \
-{{ range .packages.pacman -}}
-  {{ . }} \
-{{ end -}}
-{{ with index .hostPackages .chezmoi.hostname -}}
-{{ range .pacman -}}
-  {{ . }} \
-{{ end -}}
-{{ end }}
+install_batch "sudo pacman" "${pacman_packages[@]}"
 
 # Select GPU packages from hardware rather than installing NVIDIA on every host.
 if lspci -n | grep -Eq ' (0300|0302): 10de:'; then
-    sudo pacman -S --needed --noconfirm nvidia-open nvidia-settings
+    install_batch "sudo pacman" nvidia-open nvidia-utils nvidia-settings nvidia-container-toolkit
 fi
 
-# Install AUR helper if not present
-if ! command -v yay &> /dev/null; then
-    echo "==> Yay not found. Bootstrapping yay..."
-    sudo pacman -S --needed --noconfirm base-devel git
-    (
-        yay_build="$(mktemp -d)"
-        trap 'rm -rf -- "$yay_build"' EXIT
-        git clone https://aur.archlinux.org/yay-bin.git "$yay_build"
-        (cd "$yay_build" && makepkg -si --noconfirm)
-    )
+if ((${#aur_packages[@]})); then
+    if ! command -v yay &> /dev/null; then
+        echo "==> Yay not found. Bootstrapping yay..."
+        sudo pacman -S --needed --noconfirm base-devel git
+        (
+            yay_build="$(mktemp -d)"
+            trap 'rm -rf -- "$yay_build"' EXIT
+            git clone https://aur.archlinux.org/yay-bin.git "$yay_build"
+            (cd "$yay_build" && makepkg -si --noconfirm)
+        )
+    fi
+    echo "==> Installing AUR packages..."
+    install_batch yay "${aur_packages[@]}"
 fi
 
-echo "==> Installing AUR packages..."
-yay -S --needed --noconfirm \
-{{ range .packages.aur -}}
-  {{ . }} \
-{{ end }}
-{{ with index .hostPackages .chezmoi.hostname -}}
-{{ if .aur -}}
-echo "==> Restoring additional applications for {{ $.chezmoi.hostname }}..."
-yay -S --needed --noconfirm \
-{{ range .aur -}}
-  {{ . }} \
-{{ end }}
-{{ end -}}
-{{ end -}}
+if ((${#failed[@]})); then
+    echo "==> WARNING: these packages failed to install: ${failed[*]}" >&2
+fi

@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Install LAN routing on the three hosts, apply the policy, and verify before accepting."""
+"""Install LAN routing on configured devices and validate a policy rollout."""
+import argparse
 import json
-import shlex
+import os
 from pathlib import Path
+import shlex
+import socket
 import subprocess
+import sys
 import time
 
-HOME = Path.home()
-HELPER = HOME / '.local/bin/warp-lan-priority'
-POLICY = HOME / '.local/bin/cloudflare-network-policy'
-HOSTS = ['tranquility', 'verybeautifulserver']
-# Cloudflare documents up to ten minutes for device-profile propagation.
+USER_HOME = Path.home()
+HELPER = USER_HOME / '.local/bin/warp-lan-priority'
+POLICY = USER_HOME / '.local/bin/cloudflare-network-policy'
+CONFIG = Path(os.environ.get('CHEZMOI_NETWORK_CONFIG',
+              Path(os.environ.get('XDG_CONFIG_HOME', USER_HOME / '.config')) / 'chezmoi/network.json'))
+STATE_ROOT = Path(os.environ.get('XDG_STATE_HOME', USER_HOME / '.local/state')) / 'chezmoi/cloudflare-network'
 PROPAGATION_SECONDS = 660
 
 
@@ -19,68 +24,106 @@ def run(args, capture=False):
                           text=True, capture_output=capture).stdout
 
 
-def verify():
-    probe = '''import json,subprocess,urllib.request
+def remote_hosts(settings):
+    """Treat the current device as local regardless of its configured position."""
+    local = socket.gethostname().split('.')[0]
+    return [host for host in settings['rolloutHosts']
+            if host.split('@')[-1].split('.')[0] != local]
+
+
+def command_on(host, args):
+    if host is None or host.split('@')[-1].split('.')[0] == socket.gethostname().split('.')[0]:
+        return args
+    return ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host, shlex.join(args)]
+
+
+def verify(settings):
+    probe = '''import json,subprocess,sys,urllib.request
 from pathlib import Path
+settings=json.load(sys.stdin)
 subprocess.run([str(Path.home()/'.local/bin/warp-lan-priority'),'--check'],check=True,stdout=subprocess.DEVNULL)
 for family in ['-4','-6']:
  routes=json.loads(subprocess.check_output(['ip',family,'-j','route','get','1.1.1.1' if family=='-4' else '2606:4700:4700::1111']))
  assert routes[0]['dev']=='CloudflareWARP',str(routes)
 addresses=json.loads(subprocess.check_output(['ip','-j','addr','show','dev','CloudflareWARP']))
 local_ips={a['local'] for interface in addresses for a in interface.get('addr_info',[])}
-peer='100.96.0.12' if '100.96.0.28' in local_ips else '100.96.0.28'
-assert json.loads(subprocess.check_output(['ip','-j','route','get',peer]))[0]['dev']=='CloudflareWARP'
+for peer in settings.get('meshProbes',[]):
+ if peer not in local_ips:
+  assert json.loads(subprocess.check_output(['ip','-j','route','get',peer]))[0]['dev']=='CloudflareWARP'
 with urllib.request.urlopen('https://www.cloudflare.com/cdn-cgi/trace',timeout=10) as r:
  trace=dict(l.split('=',1) for l in r.read().decode().splitlines() if '=' in l)
  assert trace.get('warp') in ('on','plus'),trace.get('warp')
-print('LAN rules, IPv4/IPv6 Internet routes, mesh route and WARP egress passed')
+print('LAN rules, IPv4/IPv6 Internet routes, mesh routes and WARP egress passed')
 '''
-    for host in [None] + HOSTS:
-        args = ['/usr/bin/python3', '-'] if host is None else ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host, 'python3 -']
-        result = subprocess.run(args, input=probe, text=True, capture_output=True, timeout=25)
+    hosts = remote_hosts(settings)
+    for host in [None] + hosts:
+        command = command_on(host, ['python3', '-c', probe])
+        result = subprocess.run(command, input=json.dumps(settings), text=True, capture_output=True, timeout=25)
         if result.returncode:
-            raise RuntimeError(f'{host or "innovation"}: {result.stderr.strip()[-1200:]}')
-        print(f'{host or "innovation"}: {result.stdout.strip()}', flush=True)
-    for host, home in [('tranquility','/home/peace'),('verybeautifulserver','/home/lunarz')]:
-        json.loads(run(['cx', 'files', home, '--device', host], capture=True))
-    print('cx remote file/helper access passed', flush=True)
-    ready = json.loads(run(['ssh', '-o', 'ConnectTimeout=8', 'verybeautifulserver',
-                           'curl -fsS --max-time 10 http://127.0.0.1:20241/ready'], capture=True))
-    if ready.get('status') != 200 or ready.get('readyConnections', 0) < 1:
-        raise RuntimeError('cloudflared has no ready connections')
-    code = run(['curl', '-sS', '--max-time', '15', '-o', '/dev/null', '-w', '%{http_code}', 'https://codex.lunarz.dev/'], capture=True)
-    if code.strip() != '200':
-        raise RuntimeError('Public Codex endpoint check failed')
-    remote_lan = "import socket; s=socket.create_connection(('192.168.1.50',22),10); assert s.recv(256).startswith(b'SSH-'); s.close()"
-    run(['/usr/bin/python3', '-c', remote_lan], capture=True)
-    print('cloudflared readiness, public Codex endpoint and remote home-LAN SSH reachability passed', flush=True)
+            raise RuntimeError(f'{host or "local device"}: {result.stderr.strip()[-1200:]}')
+        print(f'{host or "local device"}: {result.stdout.strip()}', flush=True)
+    if settings.get('checkCx', False):
+        for host in hosts:
+            # Discover the remote user's home instead of assuming a username/path.
+            home = run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8',
+                        host, 'printf "%s" "$HOME"'], capture=True).strip()
+            if not home.startswith('/'):
+                raise RuntimeError(f'{host}: could not discover remote home')
+            json.loads(run(['cx', 'files', home, '--device', host], capture=True))
+        print('cx remote file/helper access passed', flush=True)
+    http_probe = """import json,sys,urllib.request
+with urllib.request.urlopen(sys.argv[1],timeout=10) as response:
+ assert response.status==200
+ if sys.argv[2]=='cloudflared':
+  ready=json.load(response)
+  assert ready.get('status')==200 and ready.get('readyConnections',0)>0,ready
+"""
+    for check in settings.get('httpChecks', []):
+        run(command_on(check.get('host'), ['python3', '-c', http_probe, check['url'],
+                    'cloudflared' if check.get('cloudflared') else 'http']), capture=True)
+    ssh_probe = """import socket,sys
+with socket.create_connection((sys.argv[1],int(sys.argv[2])),10) as connection:
+ assert connection.recv(256).startswith(b'SSH-')
+"""
+    for check in settings.get('sshChecks', []):
+        run([sys.executable, '-c', ssh_probe, check['address'], str(check.get('port', 22))], capture=True)
+    print('Configured HTTP/tunnel and LAN SSH checks passed', flush=True)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config', type=Path, default=CONFIG)
+    parser.add_argument('--check', action='store_true', help='Validate without installing or applying a policy')
+    args = parser.parse_args()
+    settings = json.loads(args.config.read_text())
+    if args.check:
+        verify(settings)
+        return
     print('Installing local LAN-priority service; sudo may request your password.', flush=True)
     run(['sudo', str(HELPER), '--install'])
-    for host in HOSTS:
+    hosts = remote_hosts(settings)
+    for host in hosts:
+        run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host, 'mkdir -p ~/.local/bin'])
         run(['scp', '-q', str(HELPER), f'{host}:.local/bin/warp-lan-priority'])
         print(f'Installing LAN-priority service on {host}; SSH/sudo may request authentication.', flush=True)
         run(['ssh', '-t', host, 'chmod +x ~/.local/bin/warp-lan-priority && sudo ~/.local/bin/warp-lan-priority --install'])
-    # Source the explicitly authorized local Fish credential without copying it to another host.
-    subprocess.run(['fish', '-c', 'if not set -q CLOUDFLARE_API_KEY; source ~/.config/caelestia/.env.secrets >/dev/null; end; '
-                    'set -gx CLOUDFLARE_API_KEY $CLOUDFLARE_API_KEY; ~/.local/bin/cloudflare-network-policy --apply'], check=True)
-    # Existing sessions can retain a cached profile beyond the propagation window.
-    # Run reconnects independently of SSH so a route transition cannot prevent
-    # the subsequent connect command from running.
+    # Read local credentials without copying them to another device.
+    credential_command = ('if not set -q CLOUDFLARE_API_KEY; '
+                          'set -l config_root $HOME/.config; '
+                          'if set -q XDG_CONFIG_HOME; set config_root $XDG_CONFIG_HOME; end; '
+                          'source "$config_root/caelestia/.env.secrets" >/dev/null; or exit; end; '
+                          'set -gx CLOUDFLARE_API_KEY $CLOUDFLARE_API_KEY; '
+                          '$argv[1] --config $argv[2] --apply')
+    subprocess.run(['fish', '--no-config', '-c', credential_command,
+                    str(POLICY), str(args.config)], check=True)
     refresh = ['systemd-run', '--user', '--collect', '--unit=warp-profile-refresh',
                '/bin/sh', '-c', 'warp-cli disconnect; sleep 2; warp-cli connect']
-    for host in [None] + HOSTS:
-        command = refresh if host is None else [
-            'ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host,
-            shlex.join(refresh),
-        ]
-        run(command)
+    for host in [None] + hosts:
+        run(command_on(host, refresh))
     deadline = time.monotonic() + PROPAGATION_SECONDS
     while True:
         try:
-            verify()
+            verify(settings)
             break
         except (subprocess.SubprocessError, ValueError, RuntimeError) as error:
             if time.monotonic() >= deadline:
@@ -89,7 +132,7 @@ def main():
             print(str(error), flush=True)
             print('Waiting for policy propagation; retrying validation in 10 seconds.', flush=True)
             time.sleep(10)
-    (HOME / '.local/state/chezmoi/cloudflare-network/rollback-pending.json').unlink()
+    (STATE_ROOT / 'rollback-pending.json').unlink()
     print('Policy accepted after validation. Robot forwarding/NAT remains unchanged.', flush=True)
 
 

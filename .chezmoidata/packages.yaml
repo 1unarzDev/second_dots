@@ -90,11 +90,6 @@ packages:
     - wl-clipboard
     - thunar
 
-    # --- Desktop Apps ---
-    - obsidian
-    - remmina
-    - nextcloud-client
-
   aur:
     # --- Caelestia & AUR Dependencies ---
     - caelestia-cli
@@ -106,13 +101,8 @@ packages:
     - bibata-cursor-theme-bin
     - dragon-drop
     - papirus-folders
-    - cloudflare-warp-bin
     - micromamba-bin
-    - openai-codex-bin
-    - mpris-scrobbler
     - spicetify-cli
     - spotify
-    - vesktop-bin
     - zen-browser-bin
-    - visual-studio-code-bin
     - xdg-desktop-portal-termfilechooser

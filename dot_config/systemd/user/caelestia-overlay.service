@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep caelestia-shell overlay in sync with the installed package
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/caelestia-overlay sync
+# Fallback shell relaunch (if not via Hyprland) must outlive this unit
+KillMode=process
+
+[Install]
+WantedBy=default.target

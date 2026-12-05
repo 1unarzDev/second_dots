@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# caelestia-overlay: run caelestia-shell with local QML patches on top of the
+# pacman-installed tree, without touching any package-owned file.
+#
+# Quickshell resolves `qs -c caelestia` to ~/.config/quickshell/caelestia
+# before /etc/xdg/quickshell/caelestia. Enabling the overlay points that path
+# (a symlink) at a patched copy of the stock tree; disabling removes the
+# symlink, which puts the stock shell back right away.
+#
+# Patches live in ~/.config/caelestia/overlays/<name>/*.patch. Each overlay dir
+# may contain:
+#   marker  - a path (relative to the shell root) that only exists once the
+#             feature is merged upstream; if stock has it, that overlay retires
+#   SOURCE  - line 1: PR URL, line 2: pinned commit SHA (used by update-patch)
+#
+# Subcommands: enable | disable | status | sync | update-patch <overlay>
+
+set -euo pipefail
+
+readonly STOCK=/etc/xdg/quickshell/caelestia
+readonly PKG=caelestia-shell
+readonly OVERLAYS="${XDG_CONFIG_HOME:-$HOME/.config}/caelestia/overlays"
+readonly LINK="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia"
+readonly BUILDS="${XDG_DATA_HOME:-$HOME/.local/share}/caelestia-overlay"
+readonly STAMP_NAME=.overlay-stamp
+
+log() { printf 'caelestia-overlay: %s\n' "$*" >&2; }
+die() { log "$*"; exit 1; }
+
+notify() {
+    log "$1: $2"
+    command -v notify-send >/dev/null && notify-send -a caelestia-overlay "$1" "$2" 2>/dev/null || true
+}
+
+stock_version() { pacman -Q "$PKG" 2>/dev/null | awk '{print $2}'; }
+
+# Overlay dirs whose feature is not yet in stock, in sorted order
+active_overlays() {
+    local dir marker
+    for dir in "$OVERLAYS"/*/; do
+        [[ -d $dir ]] || continue
+        dir=${dir%/}
+        compgen -G "$dir/*.patch" >/dev/null || continue
+        if [[ -f $dir/marker ]]; then
+            marker=$(head -n1 "$dir/marker")
+            [[ -n $marker && -e $STOCK/$marker ]] && continue
+        fi
+        printf '%s\n' "$dir"
+    done
+    return 0
+}
+
+retired_overlays() {
+    local dir marker
+    for dir in "$OVERLAYS"/*/; do
+        [[ -f ${dir}marker ]] || continue
+        marker=$(head -n1 "${dir}marker")
+        if [[ -n $marker && -e $STOCK/$marker ]]; then basename "$dir"; fi
+    done
+    return 0
+}
+
+# Identifies what a build was made from: stock version + hash of every patch
+desired_stamp() {
+    local dir hash=""
+    while IFS= read -r dir; do
+        hash+=$(cat "$dir"/*.patch | sha256sum | cut -c1-16)
+        hash+=":$(basename "$dir") "
+    done < <(active_overlays)
+    printf '%s %s\n' "$(stock_version)" "$hash"
+}
+
+is_enabled() { [[ -L $LINK && $(readlink "$LINK") == "$BUILDS"/* ]]; }
+
+current_stamp() { is_enabled && cat "$LINK/$STAMP_NAME" 2>/dev/null || true; }
+
+# Refuse to touch a real (non-symlink) user config at the override path
+guard_link() {
+    if [[ -e $LINK && ! -L $LINK ]]; then
+        die "$LINK is a real directory, not managed by this tool; refusing to touch it"
+    fi
+}
+
+# Wait for any running pacman transaction to finish so we never copy a
+# half-upgraded tree
+wait_for_pacman() {
+    local i
+    for ((i = 0; i < 600; i++)); do
+        [[ -e /var/lib/pacman/db.lck ]] || { ((i == 0)) || sleep 2; return 0; }
+        sleep 1
+    done
+    die "pacman still locked after 10 minutes"
+}
+
+# Build a fresh patched tree; prints its path, or fails leaving nothing behind
+build() {
+    local ver dir tmp overlays=()
+    ver=$(stock_version)
+    [[ -n $ver && -f $STOCK/shell.qml ]] || die "$PKG is not installed"
+    mapfile -t overlays < <(active_overlays)
+    ((${#overlays[@]})) || return 2
+
+    mkdir -p "$BUILDS"
+    tmp=$(mktemp -d "$BUILDS/.tmp.XXXXXX")
+    cp -a "$STOCK/." "$tmp/"
+    chmod -R u+w "$tmp"
+
+    local o p
+    for o in "${overlays[@]}"; do
+        for p in "$o"/*.patch; do
+            if ! patch -p1 --forward --batch --silent --no-backup-if-mismatch \
+                    -r - -d "$tmp" -i "$p" >&2; then
+                rm -rf "$tmp"
+                log "patch failed: $p"
+                return 1
+            fi
+        done
+    done
+
+    desired_stamp > "$tmp/$STAMP_NAME"
+    dir="$BUILDS/build-$ver-$(date +%Y%m%d%H%M%S)"
+    mv -T "$tmp" "$dir"
+    printf '%s\n' "$dir"
+}
+
+# Atomically repoint the override symlink, then drop old builds
+activate() {
+    local dir=$1
+    mkdir -p "$(dirname "$LINK")"
+    ln -sfn "$dir" "$LINK.new"
+    mv -T "$LINK.new" "$LINK"
+    prune "$dir"
+}
+
+prune() {
+    local keep=${1:-} d
+    for d in "$BUILDS"/build-* "$BUILDS"/.tmp.*; do
+        [[ -e $d && $d != "$keep" ]] && rm -rf "$d"
+    done
+    return 0
+}
+
+deactivate() {
+    [[ -L $LINK ]] && rm -f "$LINK"
+    rmdir "$(dirname "$LINK")" 2>/dev/null || true
+    prune
+}
+
+# PIDs of caelestia shells, whether launched from the stock tree or the
+# overlay. `qs -c caelestia` only sees whichever path is current, so after the
+# symlink flips it would miss the old instance.
+shell_pids() {
+    local out
+    out=$(qs list --all -j 2>/dev/null) || return 0
+    [[ $out == \[* ]] || return 0
+    python3 -c '
+import json, sys
+roots = sys.argv[1:]
+for i in json.loads(sys.stdin.read()):
+    if any(i.get("config_path", "").startswith(r + "/") for r in roots):
+        print(i["pid"])
+' "$STOCK" "$LINK" "$BUILDS" <<< "$out"
+}
+
+shell_running() { [[ -n $(shell_pids) ]]; }
+
+stop_shell() {
+    local pid i
+    for pid in $(shell_pids); do
+        qs kill --pid "$pid" >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
+    done
+    for ((i = 0; i < 50; i++)); do
+        shell_running || return 0
+        sleep 0.1
+    done
+    for pid in $(shell_pids); do kill -9 "$pid" 2>/dev/null || true; done
+}
+
+# Restart only if it is running. Relaunch through Hyprland so the shell is a
+# child of the compositor (as at login), not of this script or a systemd unit.
+restart_shell() {
+    shell_running || return 0
+    stop_shell
+    if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && \
+            [[ $(hyprctl eval 'hl.exec_cmd("caelestia shell -d")' 2>/dev/null) == ok* ]]; then
+        return 0
+    fi
+    setsid -f caelestia shell -d >/dev/null 2>&1 < /dev/null
+}
+
+cmd_enable() {
+    guard_link
+    wait_for_pacman
+    if is_enabled && [[ $(current_stamp) == "$(desired_stamp)" ]]; then
+        log "already enabled and up to date"
+        return 0
+    fi
+    local dir rc=0
+    dir=$(build) || rc=$?
+    case $rc in
+        0) ;;
+        2) die "no active overlays (all retired or none installed)" ;;
+        *) die "build failed; stock shell left in place" ;;
+    esac
+    activate "$dir"
+    log "enabled: $dir"
+    restart_shell
+}
+
+cmd_disable() {
+    guard_link
+    if ! [[ -L $LINK ]]; then
+        log "already disabled"
+        prune
+        return 0
+    fi
+    deactivate
+    log "disabled; using stock $PKG $(stock_version)"
+    restart_shell
+}
+
+cmd_status() {
+    local r
+    printf 'stock:     %s %s\n' "$PKG" "$(stock_version)"
+    if is_enabled; then
+        printf 'state:     enabled -> %s\n' "$(readlink "$LINK")"
+        if [[ $(current_stamp) == "$(desired_stamp)" ]]; then
+            printf 'build:     up to date\n'
+        else
+            printf 'build:     STALE (run: caelestia-overlay sync)\n'
+        fi
+    elif [[ -e $LINK ]]; then
+        printf 'state:     %s exists but is not managed by this tool\n' "$LINK"
+    else
+        printf 'state:     disabled (stock shell)\n'
+    fi
+    printf 'overlays:  %s\n' "$(active_overlays | xargs -rn1 basename | xargs)"
+    r=$(retired_overlays | xargs)
+    if [[ -n $r ]]; then printf 'retired:   %s (merged upstream)\n' "$r"; fi
+    if shell_running; then
+        printf 'running:   pid %s\n' "$(shell_pids | xargs)"
+    else
+        printf 'running:   no\n'
+    fi
+}
+
+# Called by the systemd path unit after pacman touches the stock tree, and at
+# login. Does nothing unless enabled; never leaves a broken shell behind.
+cmd_sync() {
+    is_enabled || return 0
+    wait_for_pacman
+
+    if ! [[ -f $STOCK/shell.qml ]]; then
+        deactivate
+        notify "Caelestia overlay disabled" "$PKG seems to be uninstalled"
+        return 0
+    fi
+
+    local r
+    r=$(retired_overlays | xargs)
+    if [[ -z $(active_overlays) ]]; then
+        deactivate
+        notify "Caelestia overlay retired" "Merged upstream in $PKG $(stock_version): ${r:-all overlays}. Using stock shell."
+        restart_shell
+        return 0
+    fi
+
+    [[ $(current_stamp) == "$(desired_stamp)" ]] && return 0
+
+    local dir
+    if dir=$(build); then
+        activate "$dir"
+        log "rebuilt for $PKG $(stock_version)"
+        [[ -n $r ]] && notify "Caelestia overlay" "Retired (merged upstream): $r"
+    else
+        deactivate
+        notify "Caelestia overlay disabled" \
+            "Patches no longer apply to $PKG $(stock_version); using stock shell. Try: caelestia-overlay update-patch"
+    fi
+    restart_shell
+}
+
+# Re-pin an overlay to the current head of its PR (manual, interactive)
+cmd_update_patch() {
+    local name=${1:-} dir src url sha pr repo tmp
+    [[ -n $name ]] || die "usage: caelestia-overlay update-patch <overlay>"
+    dir=$OVERLAYS/$name
+    [[ -f $dir/SOURCE ]] || die "$dir/SOURCE not found"
+    url=$(sed -n 1p "$dir/SOURCE")
+    sha=$(sed -n 2p "$dir/SOURCE")
+    [[ $url =~ github\.com/([^/]+/[^/]+)/pull/([0-9]+) ]] || die "bad PR url in SOURCE: $url"
+    repo=${BASH_REMATCH[1]} pr=${BASH_REMATCH[2]}
+
+    local info state new
+    info=$(gh pr view "$pr" -R "$repo" --json headRefOid,state --jq '.headRefOid + " " + .state')
+    read -r new state <<< "$info"
+    log "PR #$pr is $state; pinned ${sha:0:10}, head ${new:0:10}"
+    if [[ $new == "$sha" ]]; then
+        log "already at PR head"
+        return 0
+    fi
+
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+    gh pr diff "$pr" -R "$repo" > "$tmp/new.patch"
+    mkdir -p "$tmp/tree"
+    cp -a "$STOCK/." "$tmp/tree/"
+    chmod -R u+w "$tmp/tree"
+    if ! patch -p1 --dry-run --forward --batch -d "$tmp/tree" -i "$tmp/new.patch" >/dev/null; then
+        die "PR head does not apply to $PKG $(stock_version); keeping current pin"
+    fi
+    git diff --no-index --stat "$dir"/*.patch "$tmp/new.patch" 2>/dev/null | tail -n1 || true
+
+    read -rp "Replace pinned patch with PR head ${new:0:10}? [y/N] " ans
+    [[ $ans == [yY]* ]] || { log "aborted"; return 0; }
+    cp "$tmp/new.patch" "$dir/$name.patch"
+    printf '%s\n%s\n' "$url" "$new" > "$dir/SOURCE"
+    log "pinned to $new"
+    if is_enabled; then
+        cmd_sync
+    fi
+}
+
+case ${1:-status} in
+    enable) cmd_enable ;;
+    disable) cmd_disable ;;
+    status) cmd_status ;;
+    sync) cmd_sync ;;
+    update-patch) shift; cmd_update_patch "$@" ;;
+    -h|--help|help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown command: $1 (try --help)" ;;
+esac

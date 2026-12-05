@@ -11,10 +11,13 @@ import zipfile
 SOURCE = Path(__file__).resolve().parents[1]
 
 
+OWNER = {'githubUser': '1unarzDev', 'lunarzInfra': True, 'warp': True,
+         'personalApps': True, 'personalRepos': True, 'autologin': True}
+
+
 def render(name, data=None):
-    args = ['chezmoi', '--source', str(SOURCE), 'execute-template']
-    if data:
-        args += ['--override-data', json.dumps(data)]
+    args = ['chezmoi', '--source', str(SOURCE), 'execute-template',
+            '--override-data', json.dumps({**OWNER, **(data or {})})]
     return subprocess.check_output(args, input=(SOURCE / '.chezmoiscripts' / name).read_bytes()).decode()
 
 
@@ -111,7 +114,7 @@ shutil.copyfile(Path(os.environ['FIXTURE_ROOT'])/'archives'/url.split('/')[-1],a
         self.env['XDG_CONFIG_HOME'] = str(self.root / 'config')
         work = self.root / 'work'; work.mkdir(); self.env['TMPDIR'] = str(work)
         script = render('run_after_50-zen-sine.sh.tmpl',
-                        {'chezmoi': {'hostname': 'tranquility'}}).replace('/opt/zen-browser-bin', str(zen))
+                        {'chezmoi': {'hostname': 'new-desktop'}}).replace('/opt/zen-browser-bin', str(zen))
         # An open browser must not prevent later chezmoi stages from running.
         self.command('pgrep', 'import sys\nsys.exit(0)\n')
         open_result = self.bash(script + '\necho later-stage-completed\n')
@@ -130,6 +133,8 @@ shutil.copyfile(Path(os.environ['FIXTURE_ROOT'])/'archives'/url.split('/')[-1],a
         content = (active / 'user.js').read_text()
         self.assertEqual(content.count('browser.tabs.allow_transparent_browser'), 1)
         self.assertIn('"browser.tabs.allow_transparent_browser", false', content)
+        self.assertIn('"sine.auto-updates", false', content)
+        self.assertIn('"sine.engine.auto-update", false', content)
         self.assertIn('"unrelated", 17', content)
         self.assertFalse((other / 'chrome').exists())
         self.assertEqual((active / 'chrome/JS/sine.sys.mjs').read_text().count('// chezmoi-sine-bootstrap-loader'), 1)
@@ -194,9 +199,25 @@ with open(os.environ['FIXTURE_ROOT']+'/calls','a') as f:f.write(json.dumps(sys.a
         self.command('lspci', 'print("00:02.0 0300: 8086:1234")\n')
         self.assert_ok(self.bash(render('run_onchange_before_00-install-packages.sh.tmpl')))
         calls = [json.loads(line) for line in (self.root / 'calls').read_text().splitlines()]
-        self.assertEqual(calls[0][0], '-Syu')
-        self.assertIn('dart-sass', calls[0]); self.assertIn('swappy', calls[0])
-        self.assertNotIn('nvidia-open', calls[0])
+        self.assertEqual(calls[0], ['-Syu', '--noconfirm'])
+        self.assertEqual(calls[1][:3], ['-S', '--needed', '--noconfirm'])
+        self.assertIn('dart-sass', calls[1]); self.assertIn('swappy', calls[1])
+        self.assertIn('rustup', calls[1])
+        self.assertFalse([call for call in calls if 'nvidia-open' in call or 'nvidia-container-toolkit' in call])
+
+    def test_one_broken_package_does_not_block_the_rest(self):
+        self.command('pacman', '''import os,sys,json
+with open(os.environ['FIXTURE_ROOT']+'/calls','a') as f:f.write(json.dumps(sys.argv[1:])+'\\n')
+sys.exit(1 if 'kicad' in sys.argv else 0)
+''')
+        self.command('sudo', 'import sys,subprocess\nsys.exit(subprocess.call(sys.argv[1:]))\n')
+        self.command('yay', 'pass\n')
+        self.command('lspci', 'print("00:02.0 0300: 8086:1234")\n')
+        result = self.bash(render('run_onchange_before_00-install-packages.sh.tmpl'))
+        self.assert_ok(result)
+        calls = [json.loads(line) for line in (self.root / 'calls').read_text().splitlines()]
+        self.assertIn(['-S', '--needed', '--noconfirm', 'swappy'], calls)
+        self.assertIn('failed to install: kicad', result.stderr)
 
 
 if __name__ == '__main__':

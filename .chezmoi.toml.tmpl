@@ -1,0 +1,21 @@
+{{- /*
+  Answers are asked once and remembered in ~/.config/chezmoi/chezmoi.toml.
+  Non-interactive: chezmoi init --promptDefaults --promptString 'GitHub username=me'
+  (--promptString/--promptBool keys are the prompt texts below; see README).
+  Re-ask: chezmoi init --prompt
+*/ -}}
+{{- $githubUser := promptStringOnce . "githubUser" "GitHub username" "" -}}
+{{- $owner := eq $githubUser "1unarzDev" -}}
+{{- $infra := promptBoolOnce . "lunarzInfra" "Join the lunarz network" $owner -}}
+{{- $warp := promptBoolOnce . "warp" "Use Cloudflare WARP" $owner -}}
+{{- $apps := promptBoolOnce . "personalApps" "Install extra applications" $owner -}}
+{{- $repos := promptBoolOnce . "personalRepos" "Clone personal repositories" $owner -}}
+{{- $autologin := promptBoolOnce . "autologin" "Enable SDDM autologin" $owner -}}
+
+[data]
+    githubUser = {{ $githubUser | quote }}
+    lunarzInfra = {{ $infra }}
+    warp = {{ $warp }}
+    personalApps = {{ $apps }}
+    personalRepos = {{ $repos }}
+    autologin = {{ $autologin }}

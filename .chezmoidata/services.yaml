@@ -16,3 +16,6 @@ services:
     - pipewire-pulse
     - wireplumber
     - gnome-keyring-daemon
+    - caelestia-overlay.path
+    - caelestia-overlay.service
+    - reap-orphan-tui.timer

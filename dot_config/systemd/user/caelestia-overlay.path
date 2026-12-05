@@ -1,0 +1,10 @@
+[Unit]
+Description=Rebuild caelestia-shell overlay when the package is upgraded
+
+[Path]
+# pacman renames upgraded files into this directory
+PathChanged=/etc/xdg/quickshell/caelestia
+Unit=caelestia-overlay.service
+
+[Install]
+WantedBy=default.target

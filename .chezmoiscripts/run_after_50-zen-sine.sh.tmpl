@@ -5,7 +5,7 @@ set -euo pipefail
 
 # This stage is revisited on every apply so an open browser cannot permanently
 # hide unfinished setup behind chezmoi's run_onchange cache. Record only success.
-SETUP_FINGERPRINT="{{ include ".chezmoiscripts/run_after_50-zen-sine.sh.tmpl" | sha256sum }}:{{ include ".chezmoitemplates/sine-bootstrap.sys.mjs" | sha256sum }}:{{ .chezmoi.hostname }}:{{ if lookPath "pacman" }}{{ output "sh" "-c" "pacman -Q zen-browser-bin 2>/dev/null || true" | trim }}{{ end }}"
+SETUP_FINGERPRINT="{{ include ".chezmoiscripts/run_after_50-zen-sine.sh.tmpl" | sha256sum }}:{{ include ".chezmoitemplates/sine-bootstrap.sys.mjs" | sha256sum }}:{{ .zenPreferences | toJson | sha256sum }}:{{ if lookPath "pacman" }}{{ output "sh" "-c" "pacman -Q zen-browser-bin 2>/dev/null || true" | trim }}{{ end }}"
 SETUP_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/chezmoi/zen-sine.fingerprint"
 
 # ── Zen / Sine ───────────────────────────────────────────────────────────────
@@ -88,6 +88,18 @@ find_zen_profile() {
 
 find_zen_root() {
   local candidate
+  local binary
+
+  # Discover nonstandard installation paths before trying packaged locations.
+  for binary in zen-bin zen zen-browser; do
+    if candidate="$(command -v "$binary")"; then
+      candidate="$(dirname "$(readlink -f "$candidate")")"
+      if [[ -f "$candidate/application.ini" && -f "$candidate/omni.ja" ]]; then
+        printf '%s\n' "$candidate"
+        return 0
+      fi
+    fi
+  done
 
   for candidate in \
     /opt/zen-browser-bin \
@@ -262,30 +274,12 @@ install_sine() (
 
   echo "==> Configuring Zen and Sine preferences..."
 
+{{ range $name, $value := .zenPreferences }}
   append_user_pref \
     "$user_js" \
-    "toolkit.legacyUserProfileCustomizations.stylesheets" \
-    "true"
-
-  append_user_pref \
-    "$user_js" \
-    "browser.tabs.allow_transparent_browser" \
-    "{{ if eq .chezmoi.hostname "tranquility" }}false{{ else }}true{{ end }}"
-
-  append_user_pref \
-    "$user_js" \
-    "sine.allow-external-marketplace" \
-    "true"
-
-  append_user_pref \
-    "$user_js" \
-    "sine.allow-unsafe-js" \
-    "true"
-
-  append_user_pref \
-    "$user_js" \
-    "sine.auto-updates" \
-    "true"
+    {{ $name | quote }} \
+    "{{ $value }}"
+{{ end }}
 
   install_sine_bootstrap "$chrome"
   connect_sine_bootstrap "$chrome"

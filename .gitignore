@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+# Private per-device data (owner network inventory) lives outside the repo.
+.chezmoidata/network.json

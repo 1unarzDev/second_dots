@@ -1,0 +1,7 @@
+zenPreferences:
+  browser.tabs.allow_transparent_browser: false
+  toolkit.legacyUserProfileCustomizations.stylesheets: true
+  sine.allow-external-marketplace: true
+  sine.allow-unsafe-js: true
+  sine.auto-updates: false
+  sine.engine.auto-update: false

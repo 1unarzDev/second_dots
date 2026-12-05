@@ -1,0 +1,12 @@
+{{- $network := includeTemplate "network-json" . | fromJson -}}
+# Host-local additions (unmanaged) load first so they can extend or override shared hosts.
+Include ~/.ssh/config.local
+
+# Shared destinations; independent of the device applying chezmoi.
+{{- range $network.sshHosts }}
+
+Host {{ join " " .aliases }}
+{{- range $key, $value := .options }}
+    {{ $key }} {{ $value }}
+{{- end }}
+{{- end }}

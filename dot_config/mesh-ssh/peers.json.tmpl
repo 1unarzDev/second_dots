@@ -1,0 +1,2 @@
+{{- $network := includeTemplate "network-json" . | fromJson -}}
+{{ $network.peers | toPrettyJson }}

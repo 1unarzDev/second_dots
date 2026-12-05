@@ -10,7 +10,10 @@ import subprocess
 import sys
 import time
 
-PRIORITY = 10500
+# Cloudflare WARP currently installs its fwmark rule at 10499.  Connected
+# routes must be evaluated first; 10500 (the old value) was too late.
+PRIORITY = 10498
+OLD_PRIORITY = 10500
 PROTOCOL = 242
 
 
@@ -25,7 +28,11 @@ def connected(routes):
     for route in routes:
         if route.get('dev') in (None, 'lo', 'CloudflareWARP'):
             continue
-        if route.get('protocol') != 'kernel' or 'linkdown' in route.get('flags', []):
+        if route.get('protocol') not in ('kernel', 'ra') or 'linkdown' in route.get('flags', []):
+            continue
+        # An RA route through a router is not an on-link LAN prefix.  Keep
+        # only directly connected prefixes (the kernel routes have no gateway).
+        if route.get('protocol') == 'ra' and route.get('gateway'):
             continue
         try:
             network = ipaddress.ip_network(route.get('dst', ''), strict=False)
@@ -51,24 +58,29 @@ def _reconcile(check=False):
         desired = connected(json.loads(run('ip', family, '-j', 'route', 'show', 'table', 'main')))
         rules = json.loads(run('ip', family, '-details', '-j', 'rule', 'show'))
         ours = set()
+        old_ours = set()
         for rule in rules:
-            if rule.get('priority') != PRIORITY:
+            priority = rule.get('priority')
+            if priority not in (PRIORITY, OLD_PRIORITY):
                 continue
-            if str(rule.get('protocol')) != str(PROTOCOL) or rule.get('table') not in ('main', 254):
-                raise RuntimeError(f'Priority {PRIORITY} is occupied by an unrelated rule; refusing to modify it')
+            if str(rule.get('protocol')) != str(PROTOCOL) or str(rule.get('table')) not in ('main', '254'):
+                raise RuntimeError(f'Priority {priority} is occupied by an unrelated rule; refusing to modify it')
             destination = rule['dst']
             if '/' not in destination and 'dstlen' in rule:
                 destination += '/' + str(rule['dstlen'])
-            ours.add(str(ipaddress.ip_network(destination, strict=False)))
+            network = str(ipaddress.ip_network(destination, strict=False))
+            (ours if priority == PRIORITY else old_ours).add(network)
         if check:
             missing, stale = desired - ours, ours - desired
-            print(f'{family}: {len(ours)} LAN rules; missing={sorted(missing)} stale={sorted(stale)}')
-            healthy = healthy and not missing and not stale
+            print(f'{family}: {len(ours)} LAN rules; missing={sorted(missing)} stale={sorted(stale)} old={sorted(old_ours)}')
+            healthy = healthy and not missing and not stale and not old_ours
             continue
         # Add before removing, so interface transitions retain existing LAN access.
-        for action, networks in [('add', desired - ours), ('del', ours - desired)]:
+        for action, networks, priority in [('add', desired - ours, PRIORITY),
+                                           ('del', ours - desired, PRIORITY),
+                                           ('del', old_ours, OLD_PRIORITY)]:
             for network in sorted(networks):
-                subprocess.run(['ip', family, 'rule', action, 'priority', str(PRIORITY),
+                subprocess.run(['ip', family, 'rule', action, 'priority', str(priority),
                                 'to', network, 'lookup', 'main', 'protocol', str(PROTOCOL)], check=True)
     return healthy
 

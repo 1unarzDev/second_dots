@@ -10,7 +10,8 @@ import shutil
 import subprocess
 import tempfile
 
-access = Path.home() / '.config/claude/access.fish'
+config_home = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
+access = config_home / 'claude/access.fish'
 if not access.is_file() or not shutil.which('fish'):
     raise SystemExit(0)
 
@@ -20,8 +21,8 @@ env = {k: v for k, v in os.environ.items() if k not in keys}
 code = 'import os,json; print(json.dumps({k:os.environ[k] for k in ' + repr(keys) + ' if k in os.environ}))'
 result = subprocess.run(
     ['fish', '--no-config', '-c',
-     'if test -f $argv[1]; source $argv[1]; or exit; end; source $argv[2]; or exit; python3 -c $argv[3]',
-     str(Path.home() / '.config/caelestia/.env.secrets'), str(access), code],
+     'source $argv[1]; or exit; if test -f $argv[2]; source $argv[2]; or exit; end; python3 -c $argv[3]',
+     str(access), str(config_home / 'caelestia/.env.secrets'), code],
     env=env, capture_output=True, text=True, check=True,
 )
 credentials = json.loads(result.stdout)

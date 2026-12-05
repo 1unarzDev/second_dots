@@ -1,3 +1,50 @@
 README.md
 tests
 tests/**
+**/__pycache__
+**/__pycache__/**
+
+# Per-host files that chezmoi must never manage or remove.
+.config/caelestia/hypr-monitors.lua
+.config/caelestia/monitors
+.ssh/config.local
+# Private network inventory: copied to owner devices by hand, never committed.
+.config/chezmoi/network.json
+
+{{- $network := or (hasKey . "network") (stat (joinPath .chezmoi.homeDir ".config/chezmoi/network.json")) }}
+{{- if not (and .lunarzInfra $network) }}
+
+# Owner network: needs the private ~/.config/chezmoi/network.json inventory.
+.ssh/config
+.config/mesh-ssh
+.config/mesh-ssh/**
+.local/bin/mesh-ssh-enroll
+.local/bin/mesh-authorized-keys
+.chezmoiscripts/29-mesh-ssh-enrollment.sh
+{{- end }}
+
+{{- if not .lunarzInfra }}
+.local/bin/claude-auth-sync
+.local/bin/cloudflare-network-policy
+.local/bin/warp-network-setup
+.chezmoiscripts/47-claude-access-settings.sh
+{{- end }}
+
+{{- if not .warp }}
+
+# Cloudflare WARP routing helpers.
+.local/bin/warp-lan-priority
+.local/bin/warp-dns-priority
+.local/bin/warp-public-priority
+.chezmoiscripts/26-warp-lan-priority.sh
+.chezmoiscripts/27-warp-dns-priority.sh
+.chezmoiscripts/28-warp-public-priority.sh
+{{- end }}
+
+{{- if not .personalRepos }}
+.chezmoiscripts/40-clone-repos.sh
+{{- end }}
+
+{{- if not .autologin }}
+.chezmoiscripts/25-sddm.sh
+{{- end }}

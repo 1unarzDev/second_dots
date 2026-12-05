@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Patches: {{ range glob (joinPath .chezmoi.sourceDir "dot_config/caelestia/overlays/*/*.patch") }}{{ include . | sha256sum }} {{ end }}
+set -euo pipefail
+# Run caelestia-shell with the local QML overlays (e.g. upstream PRs not yet released).
+# The overlay retires itself once its feature ships in the stock package.
+if pacman -Q caelestia-shell &>/dev/null; then
+    "$HOME/.local/bin/caelestia-overlay" enable || echo "==> caelestia-overlay could not be enabled; using the stock shell." >&2
+fi

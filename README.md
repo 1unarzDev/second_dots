@@ -1,7 +1,8 @@
 # Arch desktop configuration
 
 A chezmoi source for an Arch Linux desktop built on Hyprland and Caelestia. It
-works on any device regardless of hostname or username.
+works on any device regardless of hostname or username, and anyone can use it:
+the owner's network, apps and repositories are opt-in features.
 
 ## Install
 
@@ -11,14 +12,47 @@ chezmoi update                                                       # existing 
 ```
 
 Applying needs sudo for packages, services, groups and SDDM. Group changes take
-effect after logging out. Package setup runs a full `pacman -Syu`.
+effect after logging out. Package setup runs a full `pacman -Syu`; a package
+that fails to install is reported at the end instead of stopping the rest.
+
+`chezmoi init` asks a few questions once and stores the answers in
+`~/.config/chezmoi/chezmoi.toml` (re-ask with `chezmoi init --prompt`). Every
+feature defaults to off unless the GitHub username is `1unarzDev`:
+
+| Prompt | Data key | Turns on |
+| --- | --- | --- |
+| GitHub username | `githubUser` | owner defaults for the features below |
+| Join the lunarz network | `lunarzInfra` | shared `~/.ssh/config` and mesh-ssh enrollment (need the private network inventory), Claude gateway sync, WARP policy tools |
+| Use Cloudflare WARP | `warp` | WARP client and service, LAN/DNS/public priority routing, shell VPN toggle |
+| Install extra applications | `personalApps` | `.chezmoidata/application-packages.json`, Rust and DVC |
+| Clone personal repositories | `personalRepos` | `.chezmoidata/repos.yaml` |
+| Enable SDDM autologin | `autologin` | autologin into Hyprland |
+
+Without prompts (the flag keys are the prompt texts):
+
+```sh
+chezmoi init --apply --promptDefaults --promptString 'GitHub username=you' \
+  https://github.com/1unarzDev/second_dots.git
+```
+
+## Per-host files
+
+These are never managed or removed by chezmoi:
+
+- `~/.config/caelestia/hypr-monitors.lua`: monitor layout and workspace pins,
+  loaded by `hypr-user.lua` when present. Without it Hyprland uses each
+  output's preferred mode with automatic placement.
+- `~/.config/caelestia/monitors/`: per-monitor shell overrides.
+- `~/.ssh/config.local`: extra SSH hosts, included before the shared ones.
 
 ## What it sets up
 
 - Packages from `.chezmoidata/packages.yaml` and
   `.chezmoidata/application-packages.json`; NVIDIA drivers only when NVIDIA
   hardware is present.
-- Caelestia, SDDM autologin into Hyprland, and a password lock screen on startup.
+- Caelestia, optional SDDM autologin into Hyprland, and a password lock screen
+  on startup. Local Caelestia shell patches in `~/.config/caelestia/overlays`
+  are applied by `caelestia-overlay` and retire once released upstream.
 - Zen browser preferences and Sine mods (`.chezmoidata/zen.yaml`). Close Zen and
   apply again to finish any deferred Sine setup.
 - Yazi plugins and theme, declared Git repositories, and shared developer tools
@@ -50,15 +84,17 @@ These are never committed. Copy them to each device:
 - Super+O: Obsidian (`special:notes`); Super+T: Vesktop (`special:communication`).
 - Yazi Ctrl+N: drag selected files; Yazi Ctrl+O: choose an opener.
 
-## Networking
+## Networking (`lunarzInfra` / `warp`)
 
 Network data (SSH hosts, mesh peers, WARP profile IDs) lives in
-`.chezmoidata/network.json`.
+the private `~/.config/chezmoi/network.json` on each owner device (not in
+git; copy it over when setting up a device). Without it the network files are
+skipped.
 
 - `warp-lan-priority` and `warp-public-priority` keep LAN and public-service
   traffic off the WARP tunnel. Each takes `--install` (sudo) or `--check`.
 - `cloudflare-network-policy` manages the WARP device profiles: `--plan`,
-  `--apply`, `--rollback`, `--apply-direct` and `--remove-direct`. Applying
+  `--apply` and `--rollback`. Applying
   needs `CLOUDFLARE_API_KEY` and arms a 15-minute automatic rollback; delete the
   printed pending file to accept.
 - `warp-network-setup` rolls the policy out to all configured devices;
