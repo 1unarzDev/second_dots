@@ -73,6 +73,8 @@ packages:
     - yazi
     - trash-cli
     - 7zip
+    - rsync
+    - inetutils
     - unzip
     - pciutils
     - usbutils
