@@ -34,6 +34,8 @@ pacman_packages=(
 {{- range .applicationPackages.pacman }}
   {{ . | quote }}
 {{- end }}
+{{- else }}
+  "rust"
 {{- end }}
 )
 
@@ -58,6 +60,11 @@ sudo pacman -Syu --noconfirm
 
 echo "==> Installing official pacman packages..."
 install_batch "sudo pacman" "${pacman_packages[@]}"
+
+# AUR builds such as Caelestia's pwvucontrol need a Rust compiler; rustup ships none by default.
+if command -v rustup &>/dev/null && ! rustup default &>/dev/null; then
+    rustup default stable
+fi
 
 # Select GPU packages from hardware rather than installing NVIDIA on every host.
 if lspci -n | grep -Eq ' (0300|0302): 10de:'; then
