@@ -7,13 +7,20 @@
 # (a symlink) at a patched copy of the stock tree; disabling removes the
 # symlink, which puts the stock shell back right away.
 #
-# Patches live in ~/.config/caelestia/overlays/<name>/*.patch. Each overlay dir
-# may contain:
-#   marker  - a path (relative to the shell root) that only exists once the
-#             feature is merged upstream; if stock has it, that overlay retires
-#   SOURCE  - line 1: PR URL, line 2: pinned commit SHA (used by update-patch)
+# Overlays live in ~/.config/caelestia/overlays/<name>/ and are applied in
+# name order. Each overlay dir may contain:
+#   *.patch  - applied with `patch -p1`
+#   files/   - a tree copied verbatim before the patches (new files never
+#              conflict with an upstream bump)
+#   requires - paths (one per line) that must exist in the tree built so far;
+#              otherwise the overlay is skipped
+#   marker   - a path (relative to the shell root) that only exists once the
+#              feature is merged upstream; if stock has it, that overlay retires
+#   SOURCE   - line 1: PR URL, line 2: pinned commit SHA (used by update-patch)
+# An overlay that does not apply is skipped; the others still are.
 #
-# Subcommands: enable | disable | status | sync | update-patch <overlay>
+# Subcommands: enable | disable | status | sync | update-patch <overlay> |
+#              refresh <overlay>
 
 set -euo pipefail
 
@@ -23,6 +30,7 @@ readonly OVERLAYS="${XDG_CONFIG_HOME:-$HOME/.config}/caelestia/overlays"
 readonly LINK="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/caelestia"
 readonly BUILDS="${XDG_DATA_HOME:-$HOME/.local/share}/caelestia-overlay"
 readonly STAMP_NAME=.overlay-stamp
+readonly SKIPPED_NAME=.overlay-skipped
 
 log() { printf 'caelestia-overlay: %s\n' "$*" >&2; }
 die() { log "$*"; exit 1; }
@@ -40,7 +48,7 @@ active_overlays() {
     for dir in "$OVERLAYS"/*/; do
         [[ -d $dir ]] || continue
         dir=${dir%/}
-        compgen -G "$dir/*.patch" >/dev/null || continue
+        compgen -G "$dir/*.patch" >/dev/null || [[ -d $dir/files ]] || continue
         if [[ -f $dir/marker ]]; then
             marker=$(head -n1 "$dir/marker")
             [[ -n $marker && -e $STOCK/$marker ]] && continue
@@ -60,12 +68,20 @@ retired_overlays() {
     return 0
 }
 
-# Identifies what a build was made from: stock version + hash of every patch
+# Hash of everything an overlay contributes
+overlay_hash() {
+    local dir=$1
+    (
+        cd "$dir"
+        find . -type f ! -name SOURCE -print0 | LC_ALL=C sort -z | xargs -0r sha256sum
+    ) | sha256sum | cut -c1-16
+}
+
+# Identifies what a build was made from: stock version + hash of every overlay
 desired_stamp() {
     local dir hash=""
     while IFS= read -r dir; do
-        hash+=$(cat "$dir"/*.patch | sha256sum | cut -c1-16)
-        hash+=":$(basename "$dir") "
+        hash+="$(overlay_hash "$dir"):$(basename "$dir") "
     done < <(active_overlays)
     printf '%s %s\n' "$(stock_version)" "$hash"
 }
@@ -92,9 +108,35 @@ wait_for_pacman() {
     die "pacman still locked after 10 minutes"
 }
 
-# Build a fresh patched tree; prints its path, or fails leaving nothing behind
+# Apply one overlay to the tree in $1; returns non-zero (tree may be dirty)
+# when it does not fit
+apply_overlay() {
+    local tree=$1 o=$2 req p
+    if [[ -f $o/requires ]]; then
+        while IFS= read -r req; do
+            [[ -z $req || $req == \#* ]] && continue
+            [[ -e $tree/$req ]] || { log "$(basename "$o"): needs $req"; return 1; }
+        done < "$o/requires"
+    fi
+    if [[ -d $o/files ]]; then
+        cp -a "$o/files/." "$tree/"
+        chmod -R u+w "$tree"
+    fi
+    for p in "$o"/*.patch; do
+        [[ -f $p ]] || continue
+        if ! patch -p1 --forward --batch --silent --no-backup-if-mismatch \
+                -r - -d "$tree" -i "$p" >&2; then
+            log "patch failed: $p"
+            return 1
+        fi
+    done
+}
+
+# Build a fresh patched tree; prints its path, or fails leaving nothing behind.
+# Each overlay is tried on a copy, so one that does not apply is skipped
+# without taking the others down with it. Skipped names go to $SKIPPED_NAME.
 build() {
-    local ver dir tmp overlays=()
+    local ver dir tmp try overlays=() applied=0 skipped=()
     ver=$(stock_version)
     [[ -n $ver && -f $STOCK/shell.qml ]] || die "$PKG is not installed"
     mapfile -t overlays < <(active_overlays)
@@ -105,23 +147,34 @@ build() {
     cp -a "$STOCK/." "$tmp/"
     chmod -R u+w "$tmp"
 
-    local o p
+    local o
     for o in "${overlays[@]}"; do
-        for p in "$o"/*.patch; do
-            if ! patch -p1 --forward --batch --silent --no-backup-if-mismatch \
-                    -r - -d "$tmp" -i "$p" >&2; then
-                rm -rf "$tmp"
-                log "patch failed: $p"
-                return 1
-            fi
-        done
+        try=$(mktemp -d "$BUILDS/.tmp.XXXXXX")
+        cp -a "$tmp/." "$try/"
+        if apply_overlay "$try" "$o"; then
+            rm -rf "$tmp"
+            tmp=$try
+            applied=$((applied + 1))
+        else
+            rm -rf "$try"
+            skipped+=("$(basename "$o")")
+        fi
     done
 
+    if ((applied == 0)); then
+        rm -rf "$tmp"
+        return 1
+    fi
+
     desired_stamp > "$tmp/$STAMP_NAME"
+    printf '%s\n' "${skipped[@]}" > "$tmp/$SKIPPED_NAME"
     dir="$BUILDS/build-$ver-$(date +%Y%m%d%H%M%S)"
     mv -T "$tmp" "$dir"
     printf '%s\n' "$dir"
 }
+
+# Overlays the current build had to leave out
+skipped_overlays() { is_enabled && grep -v '^$' "$LINK/$SKIPPED_NAME" 2>/dev/null || true; }
 
 # Atomically repoint the override symlink, then drop old builds
 activate() {
@@ -204,6 +257,9 @@ cmd_enable() {
     esac
     activate "$dir"
     log "enabled: $dir"
+    local skipped
+    skipped=$(skipped_overlays | xargs)
+    [[ -z $skipped ]] || notify "Caelestia overlay" "Skipped (does not apply to $PKG $(stock_version)): $skipped"
     restart_shell
 }
 
@@ -235,6 +291,8 @@ cmd_status() {
         printf 'state:     disabled (stock shell)\n'
     fi
     printf 'overlays:  %s\n' "$(active_overlays | xargs -rn1 basename | xargs)"
+    r=$(skipped_overlays | xargs)
+    if [[ -n $r ]]; then printf 'skipped:   %s (does not apply; try: caelestia-overlay refresh <name>)\n' "$r"; fi
     r=$(retired_overlays | xargs)
     if [[ -n $r ]]; then printf 'retired:   %s (merged upstream)\n' "$r"; fi
     if shell_running; then
@@ -272,6 +330,9 @@ cmd_sync() {
         activate "$dir"
         log "rebuilt for $PKG $(stock_version)"
         [[ -n $r ]] && notify "Caelestia overlay" "Retired (merged upstream): $r"
+        r=$(skipped_overlays | xargs)
+        [[ -n $r ]] && notify "Caelestia overlay" \
+            "Skipped (does not apply to $PKG $(stock_version)): $r. Try: caelestia-overlay refresh <name>"
     else
         deactivate
         notify "Caelestia overlay disabled" \
@@ -321,12 +382,60 @@ cmd_update_patch() {
     fi
 }
 
+# Re-fit a local overlay's patch after an upstream bump: apply the overlays
+# before it, apply this one with fuzz, and rewrite its patch from a clean diff.
+cmd_refresh() {
+    local name=${1:-} dir o patchfile tmp
+    [[ -n $name ]] || die "usage: caelestia-overlay refresh <overlay>"
+    dir=$OVERLAYS/$name
+    [[ -d $dir ]] || die "$dir not found"
+    [[ ! -f $dir/SOURCE ]] || die "$name tracks a PR; use: caelestia-overlay update-patch $name"
+    local patches=("$dir"/*.patch)
+    [[ ${#patches[@]} -eq 1 && -f ${patches[0]} ]] || die "$name needs exactly one .patch to refresh"
+    patchfile=${patches[0]}
+    wait_for_pacman
+
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+    mkdir -p "$tmp/a"
+    cp -a "$STOCK/." "$tmp/a/"
+    chmod -R u+w "$tmp/a"
+    while IFS= read -r o; do
+        [[ $(basename "$o") < $name ]] || continue
+        apply_overlay "$tmp/a" "$o" || die "earlier overlay $(basename "$o") does not apply; fix it first"
+    done < <(active_overlays)
+    if [[ -d $dir/files ]]; then
+        cp -a "$dir/files/." "$tmp/a/"
+        chmod -R u+w "$tmp/a"
+    fi
+    cp -a "$tmp/a" "$tmp/b"
+
+    if ! patch -p1 --forward --batch --fuzz=3 --no-backup-if-mismatch -r "$tmp/rejects" \
+            -d "$tmp/b" -i "$patchfile" >&2; then
+        log "hunks that no longer fit:"
+        cat "$tmp/rejects" >&2 2>/dev/null || true
+        die "could not refresh $name; edit $patchfile by hand"
+    fi
+    # Timestamps would make every refresh look like a change
+    (cd "$tmp" && diff -ruN a b) | sed -E 's/^((---|\+\+\+) [^\t]+)\t.*/\1/' > "$tmp/new.patch" || true
+    if cmp -s "$tmp/new.patch" "$patchfile"; then
+        log "$name already fits $PKG $(stock_version)"
+        return 0
+    fi
+    cp "$tmp/new.patch" "$patchfile"
+    log "rewrote $patchfile for $PKG $(stock_version)"
+    if is_enabled; then
+        cmd_sync
+    fi
+}
+
 case ${1:-status} in
     enable) cmd_enable ;;
     disable) cmd_disable ;;
     status) cmd_status ;;
     sync) cmd_sync ;;
     update-patch) shift; cmd_update_patch "$@" ;;
-    -h|--help|help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+    refresh) shift; cmd_refresh "$@" ;;
+    -h|--help|help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command: $1 (try --help)" ;;
 esac

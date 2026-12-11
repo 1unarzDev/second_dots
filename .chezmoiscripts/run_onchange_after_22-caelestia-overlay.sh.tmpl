@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Patches: {{ range glob (joinPath .chezmoi.sourceDir "dot_config/caelestia/overlays/*/*.patch") }}{{ include . | sha256sum }} {{ end }}
+# Overlays: {{ range glob (joinPath .chezmoi.sourceDir "dot_config/caelestia/overlays/**") }}{{ if not (stat .).isDir }}{{ include . | sha256sum }} {{ end }}{{ end }}
 set -euo pipefail
 # Run caelestia-shell with the local QML overlays (e.g. upstream PRs not yet released).
 # The overlay retires itself once its feature ships in the stock package.

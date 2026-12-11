@@ -39,9 +39,15 @@ chezmoi init --apply --promptDefaults --promptString 'GitHub username=you' \
 
 These are never managed or removed by chezmoi:
 
-- `~/.config/caelestia/hypr-monitors.lua`: monitor layout and workspace pins,
-  loaded by `hypr-user.lua` when present. Without it Hyprland uses each
-  output's preferred mode with automatic placement.
+- `~/.local/state/caelestia/monitor-profiles.json`: monitor layouts, saved
+  when you press Keep in Nexus → Displays. There is one per set of connected
+  displays, matched by make/model/serial rather than port.
+  `monitor-layout.lua` restores it at login, on hotplug and on reload.
+- `~/.config/caelestia/hypr-monitors.lua`: optional fallback `hl.monitor` rules
+  for display sets that have nothing saved yet.
+- Workspaces: monitors are numbered left to right and each one owns 10
+  (1–10, 11–20, …). Super+1..0 stays on the focused monitor, Super+←/→ wraps
+  inside its ten, and Ctrl+Super+N jumps to monitor N.
 - `~/.config/caelestia/monitors/`: per-monitor shell overrides.
 - `~/.ssh/config.local`: extra SSH hosts, included before the shared ones.
 
@@ -52,7 +58,8 @@ These are never managed or removed by chezmoi:
   hardware is present.
 - Caelestia, optional SDDM autologin into Hyprland, and a password lock screen
   on startup. Local Caelestia shell patches in `~/.config/caelestia/overlays`
-  are applied by `caelestia-overlay` and retire once released upstream.
+  are applied by `caelestia-overlay` and retire once released upstream. See
+  `dot_config/caelestia/overlays/README.md` for what to do after a shell update.
 - Zen browser preferences and Sine mods (`.chezmoidata/zen.yaml`). Close Zen and
   apply again to finish any deferred Sine setup.
 - Yazi plugins and theme, declared Git repositories, and shared developer tools

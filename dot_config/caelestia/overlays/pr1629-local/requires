@@ -1,0 +1,3 @@
+# Built on the PR's display service; skipped if it is not in the tree
+services/Monitors.qml
+modules/nexus/pages/monitors/MonitorsPane.qml

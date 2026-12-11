@@ -48,12 +48,11 @@ hl.bind(
 hl.bind("ALT + SHIFT + up", hl.dsp.global("caelestia:brightnessUp"), { locked = true, repeating = true })
 hl.bind("ALT + SHIFT + down", hl.dsp.global("caelestia:brightnessDown"), { locked = true, repeating = true })
 
--- Override upstream arrow focus: horizontal arrows navigate workspaces.
+-- Override upstream arrow focus. Horizontal arrows (kbPrevWs/kbNextWs) cycle
+-- workspaces inside the focused monitor's block; see monitor-layout.lua.
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
     hl.unbind("SUPER + " .. direction)
-    if direction == "left" or direction == "right" then
-        hl.bind("SUPER + " .. direction, hl.dsp.focus({ workspace = direction == "left" and "-1" or "+1" }), { repeating = true })
-    else
+    if direction == "up" or direction == "down" then
         hl.bind("SUPER + " .. direction, hl.dsp.focus({ direction = direction }))
     end
 end
@@ -85,10 +84,14 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start caelestia-keep-awake.service")
 end)
 
--- Per-host monitor layout lives in an unmanaged hypr-monitors.lua next to this file.
+-- Optional per-host fallback rules in an unmanaged hypr-monitors.lua next to
+-- this file. Layouts kept from the Displays page override it.
 local monitors = os.getenv("HOME") .. "/.config/caelestia/hypr-monitors.lua"
 local handle = io.open(monitors, "r")
 if handle then
     handle:close()
     require("hypr-monitors")
 end
+
+-- Saved monitor layouts, and ten workspaces per monitor numbered left to right.
+require("monitor-layout")

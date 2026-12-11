@@ -1,0 +1,173 @@
+diff -ruN a/modules/MonitorIdentifier.qml b/modules/MonitorIdentifier.qml
+--- a/modules/MonitorIdentifier.qml
++++ b/modules/MonitorIdentifier.qml
+@@ -63,7 +63,7 @@
+ 
+                 StyledText {
+                     Layout.alignment: Qt.AlignHCenter
+-                    text: win.monitor?.id ?? "?"
++                    text: MonitorProfiles.monitorNumber(win.modelData.name) || "–"
+                     font.pointSize: 96
+                     font.bold: true
+                     color: Colours.palette.m3primary
+@@ -75,6 +75,14 @@
+                     font: Tokens.font.body.medium
+                     color: Colours.palette.m3onSurfaceVariant
+                 }
++
++                StyledText {
++                    Layout.alignment: Qt.AlignHCenter
++                    visible: text !== ""
++                    text: MonitorProfiles.workspaceRange(win.modelData.name) ? qsTr("Workspaces %1").arg(MonitorProfiles.workspaceRange(win.modelData.name)) : ""
++                    font: Tokens.font.label.medium
++                    color: Colours.palette.m3onSurfaceVariant
++                }
+             }
+ 
+             Behavior on opacity {
+diff -ruN a/modules/nexus/pages/monitors/MonitorDetail.qml b/modules/nexus/pages/monitors/MonitorDetail.qml
+--- a/modules/nexus/pages/monitors/MonitorDetail.qml
++++ b/modules/nexus/pages/monitors/MonitorDetail.qml
+@@ -239,6 +239,11 @@
+         width: root.cappedWidth
+         spacing: Tokens.spacing.extraSmall / 2
+ 
++        ConfirmBar {
++            Layout.fillWidth: true
++            Layout.bottomMargin: Tokens.spacing.medium
++        }
++
+         // ── Hero Section ──────────────────────────────────────
+         ConnectedRect {
+             Layout.fillWidth: true
+diff -ruN a/modules/nexus/pages/monitors/MonitorsPane.qml b/modules/nexus/pages/monitors/MonitorsPane.qml
+--- a/modules/nexus/pages/monitors/MonitorsPane.qml
++++ b/modules/nexus/pages/monitors/MonitorsPane.qml
+@@ -19,6 +19,11 @@
+         width: root.cappedWidth
+         spacing: Tokens.spacing.large
+ 
++        PresetRow {
++            Layout.fillWidth: true
++            hostName: root.nState.screen?.name ?? ""
++        }
++
+         StyledClippingRect {
+             id: arranger
+ 
+@@ -287,48 +292,9 @@
+                         }
+                     }
+ 
+-                    // Content: icon + name + resolution. Zooming out to make room
+-                    // for a drag shrinks the boxes, so drop the trimmings before
+-                    // they spill out of one.
+-                    ColumnLayout {
+-                        anchors.centerIn: parent
+-                        spacing: Tokens.spacing.extraSmall / 2
+-
+-                        MaterialIcon {
+-                            Layout.alignment: Qt.AlignHCenter
+-                            visible: monitorBox.height > 78
+-                            text: "monitor"
+-                            fontStyle: Tokens.font.icon.medium
+-                            color: monitorBox.isSelected ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+-                        }
+-
+-                        StyledText {
+-                            Layout.alignment: Qt.AlignHCenter
+-                            Layout.maximumWidth: monitorBox.width
+-                            text: monitorBox.modelData.name
+-                            font: Tokens.font.body.small
+-                            color: monitorBox.isSelected ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+-                            elide: Text.ElideRight
+-                        }
+-
+-                        StyledText {
+-                            Layout.alignment: Qt.AlignHCenter
+-                            visible: monitorBox.height > 54
+-                            text: monitorBox.mon ? Monitors.modeResolution(monitorBox.mon) : ""
+-                            font: Tokens.font.label.small
+-                            color: monitorBox.isSelected ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+-                            opacity: 0.85
+-                        }
+-
+-                        // Indicate hosting screen
+-                        MaterialIcon {
+-                            Layout.alignment: Qt.AlignHCenter
+-                            visible: monitorBox.isCurrentScreen && monitorBox.height > 96
+-                            text: "lock"
+-                            fontStyle: Tokens.font.icon.small
+-                            color: monitorBox.isSelected ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+-                            opacity: 0.55
+-                        }
++                    MonitorTileLabel {
++                        anchors.fill: parent
++                        box: monitorBox
+                     }
+ 
+                     MouseArea {
+@@ -397,41 +363,9 @@
+ 
+         // Anything applied has to be confirmed: a mode the hardware cannot show
+         // leaves a black screen with no way to undo it from the UI.
+-        RowLayout {
++        ConfirmBar {
+             Layout.fillWidth: true
+             Layout.topMargin: -Tokens.spacing.small
+-            visible: Monitors.confirming
+-            spacing: Tokens.spacing.small
+-
+-            MaterialIcon {
+-                text: "timer"
+-                fontStyle: Tokens.font.icon.small
+-                color: Colours.palette.m3primary
+-            }
+-
+-            StyledText {
+-                Layout.fillWidth: true
+-                text: qsTr("Keep these display settings? Reverting in %1s").arg(Monitors.confirmSecondsLeft)
+-                font: Tokens.font.label.medium
+-                color: Colours.palette.m3primary
+-                elide: Text.ElideRight
+-            }
+-
+-            TextButton {
+-                type: TextButton.Text
+-                isRound: true
+-                horizontalPadding: Tokens.padding.large
+-                text: qsTr("Revert")
+-                onClicked: Monitors.revertChanges()
+-            }
+-
+-            TextButton {
+-                type: TextButton.Filled
+-                isRound: true
+-                horizontalPadding: Tokens.padding.large
+-                text: qsTr("Keep")
+-                onClicked: Monitors.keepChanges()
+-            }
+         }
+ 
+         RowLayout {
+diff -ruN a/services/Monitors.qml b/services/Monitors.qml
+--- a/services/Monitors.qml
++++ b/services/Monitors.qml
+@@ -660,6 +660,8 @@
+     }
+ 
+     function keepChanges(): void {
++        // Local overlay: kept layouts survive restarts (MonitorProfiles.qml)
++        MonitorProfiles.save(root.snapshotSpecs());
+         confirmTimer.stop();
+         root.confirming = false;
+         root.pendingRevert = [];
+diff -ruN a/shell.qml b/shell.qml
+--- a/shell.qml
++++ b/shell.qml
+@@ -42,4 +42,5 @@
+     MonitorIdentifier {
+         id: monitorIdentifier
+     }
++    MonitorConfirm {}
+ }
