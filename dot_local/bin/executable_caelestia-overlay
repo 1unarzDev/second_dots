@@ -23,6 +23,8 @@
 #              refresh <overlay>
 
 set -euo pipefail
+# Overlays apply in byte order of their names, whatever the locale
+export LC_COLLATE=C
 
 readonly STOCK=/etc/xdg/quickshell/caelestia
 readonly PKG=caelestia-shell
@@ -45,9 +47,9 @@ stock_version() { pacman -Q "$PKG" 2>/dev/null | awk '{print $2}'; }
 # Overlay dirs whose feature is not yet in stock, in sorted order
 active_overlays() {
     local dir marker
-    for dir in "$OVERLAYS"/*/; do
+    # No trailing slash in the glob: "pr1629-local/" sorts before "pr1629/"
+    for dir in "$OVERLAYS"/*; do
         [[ -d $dir ]] || continue
-        dir=${dir%/}
         compgen -G "$dir/*.patch" >/dev/null || [[ -d $dir/files ]] || continue
         if [[ -f $dir/marker ]]; then
             marker=$(head -n1 "$dir/marker")

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parents[1]
@@ -65,6 +66,13 @@ class Overlay(unittest.TestCase):
         self.assertNotEqual(tree_or_fail.returncode, 0)
         self.assertIn('needs services/Monitors.qml', tree_or_fail.stderr)
         self.assertFalse(list((self.home / 'data/caelestia-overlay').glob('build-*')))
+
+    def test_overlays_apply_in_name_order_in_any_locale(self):
+        for lang in ('C', 'en_US.UTF-8'):
+            env = os.environ | {'LANG': lang, 'LC_ALL': lang, 'LC_COLLATE': lang}
+            with unittest.mock.patch.dict(os.environ, env):
+                result = run(self.home, 'active_overlays | xargs -n1 basename')
+            self.assertEqual(result.stdout.split(), ['pr1629', 'pr1629-local'], lang)
 
     def test_stamp_changes_with_files_tree(self):
         before = run(self.home, 'desired_stamp').stdout
