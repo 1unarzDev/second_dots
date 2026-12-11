@@ -206,7 +206,8 @@ deactivate() {
 # symlink flips it would miss the old instance.
 shell_pids() {
     local out
-    out=$(qs list --all -j 2>/dev/null) || return 0
+    # Under a non-UTF-8 locale qs prints a warning ahead of the JSON
+    out=$(LC_ALL=C.UTF-8 qs list --all -j 2>/dev/null) || return 0
     [[ $out == \[* ]] || return 0
     python3 -c '
 import json, sys
