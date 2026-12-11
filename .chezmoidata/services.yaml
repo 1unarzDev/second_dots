@@ -12,6 +12,7 @@ services:
     - udisks2
   user:
     - caelestia-keep-awake.service
+    - udiskie.service
     - pipewire
     - pipewire-pulse
     - wireplumber

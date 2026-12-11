@@ -1,0 +1,15 @@
+[Unit]
+Description=Automount removable drives (udiskie)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+# Notifications go to the Caelestia shell over D-Bus. No tray: udiskie's
+# icon needs an X11 tray or libappindicator, which the bar does not use.
+ExecStart=/usr/bin/udiskie --automount --notify --no-tray
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
