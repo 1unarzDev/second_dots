@@ -45,6 +45,11 @@ tests/**
 .chezmoiscripts/40-clone-repos.sh
 {{- end }}
 
+{{- /* Off until `chezmoi init` has asked on devices set up before this flag. */}}
+{{- if not (and (hasKey . "agentHarness") .agentHarness) }}
+.chezmoiscripts/41-agent-harness.sh
+{{- end }}
+
 {{- if not .autologin }}
 .chezmoiscripts/25-sddm.sh
 {{- end }}

@@ -12,7 +12,7 @@ SOURCE = Path(__file__).resolve().parents[1]
 
 
 OWNER = {'githubUser': '1unarzDev', 'lunarzInfra': True, 'warp': True,
-         'personalApps': True, 'personalRepos': True, 'autologin': True}
+         'personalApps': True, 'personalRepos': True, 'autologin': True, 'agentHarness': True}
 
 
 def render(name, data=None):
@@ -86,6 +86,43 @@ if a[0]=='is-active':sys.exit(0 if a[-1]=='active-but-disabled' else 3)
         self.assertTrue(list((self.root / 'checkout/.git').glob('chezmoi-post-clone-*')))
         ready.unlink()
         self.assert_ok(self.bash(script))
+
+    def test_agent_harness_clones_then_pulls_and_runs_its_installer(self):
+        def git(*args):
+            subprocess.run(['git', '-C', str(remote), '-c', 'user.name=Fixture', '-c',
+                            'user.email=fixture@example.invalid', *args], check=True, capture_output=True)
+        remote = self.root / 'remote'
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(remote)], check=True)
+        installer = remote / 'bin/install-links'
+        installer.parent.mkdir()
+        installer.write_text('#!/usr/bin/env bash\necho run >> "$FIXTURE_ROOT/installs"\n')
+        installer.chmod(0o755)
+        git('add', '.'); git('commit', '-qm', 'fixture')
+        home = self.root / 'home'; home.mkdir()
+        self.env['HOME'] = str(home)
+        script = render('run_after_41-agent-harness.sh.tmpl', {'harness': {'url': str(remote), 'path': 'harness'}})
+        self.assert_ok(self.bash(script))
+        self.assertTrue((home / 'harness/bin/install-links').is_file())
+        (remote / 'new').write_text('update'); git('add', 'new'); git('commit', '-qm', 'update')
+        self.assert_ok(self.bash(script))
+        self.assertTrue((home / 'harness/new').is_file())
+        self.assertEqual((self.root / 'installs').read_text(), 'run\nrun\n')
+        # A checkout that cannot fast-forward is linked as it is.
+        subprocess.run(['git', '-C', str(home / 'harness'), 'checkout', '-qb', 'local-work'], check=True)
+        result = self.bash(script)
+        self.assert_ok(result)
+        self.assertIn('could not fast-forward', result.stderr)
+        self.assertEqual((self.root / 'installs').read_text(), 'run\nrun\nrun\n')
+        # Missing credentials or a stray folder warn without failing later stages.
+        missing = render('run_after_41-agent-harness.sh.tmpl', {'harness': {'url': str(self.root / 'absent'), 'path': 'other'}})
+        result = self.bash(missing)
+        self.assert_ok(result)
+        self.assertIn('could not clone', result.stderr)
+        (home / 'other').mkdir(); (home / 'other/keep').write_text('mine')
+        result = self.bash(missing)
+        self.assert_ok(result)
+        self.assertIn('not a Git repository', result.stderr)
+        self.assertEqual((home / 'other/keep').read_text(), 'mine')
 
     def test_sine_uses_install_profile_replaces_prefs_and_cleans_up(self):
         cfg = self.root / 'config/zen'

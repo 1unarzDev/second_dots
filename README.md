@@ -27,6 +27,7 @@ feature defaults to off unless the GitHub username is `1unarzDev`:
 | Install extra applications | `personalApps` | `.chezmoidata/application-packages.json`, Rust and DVC |
 | Clone personal repositories | `personalRepos` | `.chezmoidata/repos.yaml` |
 | Enable SDDM autologin | `autologin` | autologin into Hyprland |
+| Install the agent toolkit | `agentHarness` | clones or pulls the private toolkit in `.chezmoidata/harness.yaml` to `~/harness` and runs its `bin/install-links`, which links it into `~/.claude` |
 
 Without prompts (the flag keys are the prompt texts):
 

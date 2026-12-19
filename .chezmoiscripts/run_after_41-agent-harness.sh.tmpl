@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Clone or update the agent toolkit, then let it link itself into ~/.claude.
+# Failures warn instead of stopping later setup stages: the repository may be
+# private and need credentials that a new device does not have yet.
+target="$HOME/{{ .harness.path }}"
+warn() { echo "==> Warning: agent toolkit: $*" >&2; }
+if [[ ! -e "$target" ]]; then
+    if ! git clone --quiet {{ .harness.url | quote }} "$target"; then
+        warn "could not clone into $target; set up Git credentials and apply again."
+        exit 0
+    fi
+elif [[ "$(git -C "$target" rev-parse --show-toplevel 2>/dev/null || true)" != "$(realpath "$target")" ]]; then
+    warn "$target exists but is not a Git repository; left untouched."
+    exit 0
+elif ! git -C "$target" pull --quiet --ff-only; then
+    # Local commits, a branch without upstream or no network: keep the checkout as it is.
+    warn "could not fast-forward $target; linking the current checkout."
+fi
+if [[ -x "$target/bin/install-links" ]]; then
+    "$target/bin/install-links"
+else
+    warn "$target/bin/install-links not found; nothing linked."
+fi

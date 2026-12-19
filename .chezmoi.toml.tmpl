@@ -11,6 +11,7 @@
 {{- $apps := promptBoolOnce . "personalApps" "Install extra applications" $owner -}}
 {{- $repos := promptBoolOnce . "personalRepos" "Clone personal repositories" $owner -}}
 {{- $autologin := promptBoolOnce . "autologin" "Enable SDDM autologin" $owner -}}
+{{- $harness := promptBoolOnce . "agentHarness" "Install the agent toolkit" $owner -}}
 
 [data]
     githubUser = {{ $githubUser | quote }}
@@ -19,3 +20,4 @@
     personalApps = {{ $apps }}
     personalRepos = {{ $repos }}
     autologin = {{ $autologin }}
+    agentHarness = {{ $harness }}
