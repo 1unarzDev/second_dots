@@ -12,6 +12,11 @@ end
 if test -f ~/.config/caelestia/.env.secrets
     source ~/.config/caelestia/.env.secrets
 end
+# Where Claude Code fetches the gateway key from its own file, no shell needs it.
+if test -f ~/.config/claude/gateway.json
+    set -eg ANTHROPIC_AUTH_TOKEN
+    set -eg ANTHROPIC_CUSTOM_HEADERS
+end
 
 # Restart Codex's persistent app server once when the provider secret changes.
 # Compare metadata only; the secret value stays inside the shell environment.

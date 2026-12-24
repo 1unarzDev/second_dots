@@ -46,6 +46,10 @@ def read_credentials() -> dict[str, str]:
 
 
 def main() -> None:
+    # Claude Code fetches the key from this file itself where it exists, so the
+    # settings must not get a copy back.
+    if (Path.home() / ".config/claude/gateway.json").exists():
+        return
     credentials = read_credentials()
     if not credentials.get("ANTHROPIC_CUSTOM_HEADERS"):
         return

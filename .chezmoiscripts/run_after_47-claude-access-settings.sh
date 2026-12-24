@@ -12,7 +12,8 @@ import tempfile
 
 config_home = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
 access = config_home / 'claude/access.fish'
-if not access.is_file() or not shutil.which('fish'):
+# Claude Code fetches the key from gateway.json itself where that exists.
+if (Path.home() / '.config/claude/gateway.json').exists() or not access.is_file() or not shutil.which('fish'):
     raise SystemExit(0)
 
 keys = ['ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN']
