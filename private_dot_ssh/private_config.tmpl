@@ -1,4 +1,6 @@
 {{- $network := includeTemplate "network-json" . | fromJson -}}
+# Names of cx's devices, written by cx (cx ssh-config install); ssh skips it where there is none.
+Include ~/.ssh/cx.conf
 # Host-local additions (unmanaged) load first so they can extend or override shared hosts.
 Include ~/.ssh/config.local
 
