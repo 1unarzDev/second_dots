@@ -64,6 +64,15 @@ class MonitorLayout(unittest.TestCase):
         eq(#M.plan(db, { mon("DP-1", "A", 0, 0) }), 0)
         ''')
 
+    def test_reload_sends_even_what_already_matches(self):
+        # A reload drops the rules; skipping them flipped the layout every other time
+        lua('''
+        local db = { profiles = { A = { updated = 1, monitors = {
+            { id = "A", mode = "1920x1080@60.000", position = "0x0", scale = 1, transform = 0 } } } } }
+        eq(#M.plan(db, { mon("DP-1", "A", 0, 0) }), 0)
+        eq(#M.plan(db, { mon("DP-1", "A", 0, 0) }, true), 1)
+        ''')
+
     def test_partial_match_keeps_mode_but_not_position(self):
         lua('''
         local db = { profiles = {

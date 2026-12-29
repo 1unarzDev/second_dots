@@ -174,8 +174,10 @@ function M.matches(live, spec)
 end
 
 -- Every hl.monitor spec to send for the connected set. Mirrors go last so
--- their target is already in place.
-function M.plan(db, live)
+-- their target is already in place. `all` includes displays that already look
+-- right: a config reload has just dropped their rules, and without new ones
+-- Hyprland puts them back to its defaults.
+function M.plan(db, live, all)
     local ids = M.ids(live)
     local name_of = {}
     for name, id in pairs(ids) do name_of[id] = name end
@@ -193,7 +195,7 @@ function M.plan(db, live)
         entry = entry or M.last_known(db, id)
         if entry then
             local spec = M.monitor_spec(entry, M.output_for(id, m.name), name_of, exact)
-            if not M.matches(m, spec) then
+            if all or not M.matches(m, spec) then
                 if spec.mirror ~= "none" then
                     mirrors[#mirrors + 1] = spec
                 else
@@ -276,10 +278,10 @@ local function active_id()
 end
 
 -- Saved layout for the current set of displays
-function M.apply_profile()
+function M.apply_profile(all)
     local live = snapshot(true)
     if #live == 0 then return end
-    for _, spec in ipairs(M.plan(read_db(), live)) do
+    for _, spec in ipairs(M.plan(read_db(), live, all)) do
         hl.monitor(spec)
     end
 end
@@ -404,7 +406,7 @@ function M.setup()
 
     -- Config reload: outputs already exist
     if #(hl.get_monitors() or {}) > 0 then
-        M.apply_profile()
+        M.apply_profile(true)
         M.assign_workspaces()
     end
 
