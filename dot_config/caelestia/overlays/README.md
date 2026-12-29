@@ -6,6 +6,7 @@ pacman-installed shell plus these directories, in name order, and points
 
 | Overlay | What | Retires |
 | --- | --- | --- |
+| `keep-awake` | Keep Awake turns the idle timers off directly instead of relying on Hyprland (backport of upstream #2345). | With shell 2.6.0, when `marker` appears |
 | `pr1629` | Upstream PR #1629 (Nexus Displays page), pinned by `SOURCE`. Never edit by hand. | When `marker` appears in the stock shell |
 | `pr1629-local` | Our fixes on top of it. Mostly new files in `files/` plus a few small hook hunks in the patch. | Never; it keeps applying to whatever provides `requires` |
 

@@ -1,0 +1,22 @@
+diff -ruN a/modules/IdleMonitors.qml b/modules/IdleMonitors.qml
+--- a/modules/IdleMonitors.qml
++++ b/modules/IdleMonitors.qml
+@@ -8,6 +8,7 @@
+ import Caelestia.Config
+ import Caelestia.Services
+ import qs.services
++import qs.services as Services
+ 
+ Scope {
+     id: root
+@@ -16,6 +17,10 @@
+     readonly property bool hasPlayer: Players.list.some(p => p.isPlaying)
+     readonly property bool isCharging: !UPower.onBattery
+     readonly property bool enabled: {
++        // Local overlay: Hyprland 0.57 can ignore the Wayland inhibitor (upstream #2345).
++        // Qualified, since Quickshell.Wayland has an IdleInhibitor too.
++        if (Services.IdleInhibitor.enabled)
++            return false;
+         if (GlobalConfig.general.idle.inhibitWhenAudio && hasPlayer)
+             return false;
+         if (GlobalConfig.general.idle.inhibitWhenCharging && isCharging)

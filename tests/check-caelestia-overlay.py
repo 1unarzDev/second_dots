@@ -61,10 +61,18 @@ class Overlay(unittest.TestCase):
 
     def test_requires_skips_overlay_when_dependency_missing(self):
         shutil.rmtree(self.overlays / 'pr1629')
-        tree_or_fail = run(self.home, 'build')
-        # Nothing applies at all: the build reports failure and leaves nothing
-        self.assertNotEqual(tree_or_fail.returncode, 0)
-        self.assertIn('needs services/Monitors.qml', tree_or_fail.stderr)
+        tree = self.build()
+        self.assertEqual((tree / '.overlay-skipped').read_text().split(), ['pr1629-local'])
+        self.assertFalse((tree / 'services/MonitorProfiles.qml').exists())
+        self.assertIn('Services.IdleInhibitor.enabled', (tree / 'modules/IdleMonitors.qml').read_text(),
+                      'an overlay that needs nothing still applies')
+
+    def test_build_fails_cleanly_when_nothing_applies(self):
+        shutil.rmtree(self.overlays / 'pr1629')
+        shutil.rmtree(self.overlays / 'keep-awake')
+        result = run(self.home, 'build')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('needs services/Monitors.qml', result.stderr)
         self.assertFalse(list((self.home / 'data/caelestia-overlay').glob('build-*')))
 
     def test_overlays_apply_in_name_order_in_any_locale(self):
@@ -72,7 +80,7 @@ class Overlay(unittest.TestCase):
             env = os.environ | {'LANG': lang, 'LC_ALL': lang, 'LC_COLLATE': lang}
             with unittest.mock.patch.dict(os.environ, env):
                 result = run(self.home, 'active_overlays | xargs -n1 basename')
-            self.assertEqual(result.stdout.split(), ['pr1629', 'pr1629-local'], lang)
+            self.assertEqual(result.stdout.split(), ['keep-awake', 'pr1629', 'pr1629-local'], lang)
 
     def test_stamp_changes_with_files_tree(self):
         before = run(self.home, 'desired_stamp').stdout

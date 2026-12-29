@@ -17,6 +17,10 @@ def call(args, env=None):
         return None
 
 
+# Each poll starts two short programs; twice a second cost a fifth of a core.
+POLL_SECONDS = 3
+
+
 class AwakeState:
     def __init__(self, enabled=False):
         self.enabled = enabled
@@ -119,7 +123,7 @@ def main():
                         inhibitor.terminate()
                     inhibitor.wait()
                     inhibitor = None
-                time.sleep(0.5)
+                time.sleep(POLL_SECONDS)
         finally:
             if inhibitor is not None and inhibitor.poll() is None:
                 inhibitor.terminate()
