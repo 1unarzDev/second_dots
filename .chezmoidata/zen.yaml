@@ -5,3 +5,28 @@ zenPreferences:
   sine.allow-unsafe-js: true
   sine.auto-updates: false
   sine.engine.auto-update: false
+
+# Extensions installed once into the default Zen profile, from addons.mozilla.org.
+# One you remove by hand stays removed. Key: the add-on's id; value: its name there.
+zenExtensions:
+  "uBlock0@raymondhill.net": ublock-origin
+  "adguardadblocker@adguard.com": adguard-adblocker
+  "addon@darkreader.org": darkreader
+  "firefox@tampermonkey.net": tampermonkey
+  "87677a2c52b84ad3a151a4a72f5bd3c4@jetpack": grammarly-1
+  "{7be2ba16-0f1e-4d93-9ebc-5164397477a9}": videospeed
+  "{b3f79b6d-0801-4b49-bf18-5ff3f8d24c68}": smooth-cursorify
+  "{e8ffc3db-2875-4c7f-af38-d03e7f7f8ab9}": docsafterdark
+  "{8badf7fe-c0e0-464b-a329-1411c3b3651a}": webhid-for-firefox
+  "myallychou@gmail.com": youtube-recommended-videos
+  "{34daeb50-c2d2-4f14-886a-7160b24d66a4}": youtube-shorts-block
+  "unhook-reddit@example.com": unhook-for-reddit
+  "asyncrom@pm.me": unscroll-instagram
+  "amptra@keepa.com": keepa
+  "prathercc@gmail.com": discrub
+  "{8927f234-4dd9-48b1-bf76-44a9e153eee0}": better-canvas
+  "tasksforcanvas@jtchengdev.com": tasks-for-canvas
+  "{74e326aa-c645-4495-9287-b6febc5565a7}": competitive-companion
+  "{5dd8fd6e-0733-41a7-abc4-e19fba703de9}": cph-submit
+  "{b285d6d2-4311-418a-b5b4-cc9953c7b833}": advent-of-code-charts
+  "{36bdf805-c6f2-4f41-94d2-9b646342c1dc}": export-cookies-txt

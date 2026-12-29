@@ -61,8 +61,9 @@ These are never managed or removed by chezmoi:
   on startup. Local Caelestia shell patches in `~/.config/caelestia/overlays`
   are applied by `caelestia-overlay` and retire once released upstream. See
   `dot_config/caelestia/overlays/README.md` for what to do after a shell update.
-- Zen browser preferences and Sine mods (`.chezmoidata/zen.yaml`). Close Zen and
-  apply again to finish any deferred Sine setup.
+- Zen browser preferences, extensions and Sine mods (`.chezmoidata/zen.yaml`).
+  Extensions appear at Zen's next start; their own settings are not copied. Close
+  Zen and apply again to finish any deferred Sine setup.
 - Yazi plugins and theme, declared Git repositories, and shared developer tools
   (Node/nvm, pnpm, uv, Go, micromamba, Rust, DVC).
 - Login: with automatic login, `startup-gate.lua` ignores all input until the
