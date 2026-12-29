@@ -88,7 +88,10 @@ These are never committed. Copy them to each device:
 - Alt+A: toggle Keep Awake.
 - Alt+Shift+M: microphone mute; Super+Shift+M: speaker mute.
 - Alt+Shift+Up/Down: brightness; Alt+Shift+P: toggle panels.
-- Super+O: Obsidian (`special:notes`); Super+T: Vesktop (`special:communication`).
+- Super+T/S/O/R: show or hide the Discord, Spotify, Obsidian and Todoist
+  workspaces, starting the app once if needed. Add Ctrl to move the focused
+  window in, or back out from inside (`app-workspaces.lua`).
+- Super+Tab: previous workspace; Super+W: find an open window; Super+,: settings.
 - Yazi Ctrl+N: drag selected files; Yazi Ctrl+O: choose an opener.
 
 ## Networking (`lunarzInfra` / `warp`)

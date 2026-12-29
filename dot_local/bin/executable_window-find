@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Pick an open window with fuzzel and focus it. Runs without the shell."""
+import json
+import subprocess
+import sys
+
+
+def entries(clients, focused):
+    """Mapped windows, most recently used first, without the focused one."""
+    rows = sorted((c for c in clients if c.get('mapped', True) and c['address'] != focused),
+                  key=lambda c: c.get('focusHistoryID', 0))
+    return [(c['address'], line(c)) for c in rows]
+
+
+def line(client):
+    place = client['workspace']['name'].removeprefix('special:')
+    text = ' '.join((client.get('title') or client.get('class') or 'Untitled').split())
+    app = client.get('class', '')
+    label = f'{text[:90]}  ·  {app}  ·  {place}' if app else f'{text[:90]}  ·  {place}'
+    return f'{label}\0icon\x1f{app}'
+
+
+def query(what):
+    return json.loads(subprocess.check_output(['hyprctl', '-j', what], timeout=3))
+
+
+def main():
+    rows = entries(query('clients'), query('activewindow').get('address'))
+    if not rows:
+        return 0
+    picked = subprocess.run(['fuzzel', '--dmenu', '--index', '--placeholder=Find a window'],
+                            input='\n'.join(text for _, text in rows), text=True, stdout=subprocess.PIPE)
+    index = picked.stdout.strip()
+    if picked.returncode or not index.isdigit() or int(index) >= len(rows):
+        return 0
+    address = rows[int(index)][0]
+    return subprocess.run(['hyprctl', 'dispatch', f'hl.dsp.focus({{ window = "address:{address}" }})'],
+                          stdout=subprocess.DEVNULL, timeout=3).returncode
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -76,8 +76,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd('"$HOME/.local/bin/caelestia-startup-lock"')
 end)
 
--- Notes use the same launch/move/toggle behavior as music and communication.
-hl.bind("SUPER + O", fn.toggle("notes"))
+-- App workspaces (Super+T/S/O/R), moving windows into them, window finder.
+require("app-workspaces")
 
 -- Keep the system sleep inhibitor connected to the shell's Keep Awake toggle.
 hl.on("hyprland.start", function()

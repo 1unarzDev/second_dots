@@ -22,6 +22,8 @@ return {
 
     -- Workspaces
     kbMoveWinToWs              = "SUPER + SHIFT",
+    -- Upstream puts this on Super+Shift too, so both actions ran on each press
+    kbMoveWinToWsSilent        = {},
     kbMoveWinToWsGroup         = "CTRL + SUPER + SHIFT",
     kbGoToWs                   = "SUPER",
     kbGoToWsGroup              = "CTRL + SUPER",
