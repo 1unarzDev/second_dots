@@ -39,7 +39,7 @@ hl.bind("SUPER + SHIFT + left", hl.dsp.global("caelestia:mediaPrev"), { locked =
 hl.bind("SUPER + SHIFT + Space", hl.dsp.global("caelestia:mediaToggle"), { locked = true })
 
 -- Laptop controls
-hl.bind("ALT + A", hl.dsp.exec_cmd("caelestia shell idleInhibitor toggle"))
+hl.bind("ALT + A", hl.dsp.exec_cmd("qs -c caelestia ipc call idleInhibitor toggle"))
 hl.bind(
     "ALT + SHIFT + M",
     hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),

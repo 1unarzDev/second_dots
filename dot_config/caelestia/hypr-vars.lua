@@ -1,16 +1,9 @@
 local scheme = require("scheme.current")
 
-return {
+local vars = {
     ------------------
     ---- HYPRLAND ----
     ------------------
-
-    -- Apps
-    terminal                   = "foot",
-    browser                    = "zen-browser",
-    editor                     = "code",
-    fileExplorer               = "foot fish -C yazi",
-    audioSettings              = "pavucontrol",
 
     -- Misc
     cursorTheme                = "Bibata-Modern-Ice",
@@ -72,3 +65,19 @@ return {
     -- Super+Shift+L moves windows; suspend through the session menu.
     kbSleep                    = {},
 }
+
+-- From CLI 2.0 on, default apps come from config.json next to this file, and
+-- setting them here raises a warning at every login. Older versions only read
+-- them from here. Drop this block once every machine runs CLI 2.0.
+local upstream = io.open((os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/hypr/variables.lua")
+local text = upstream and upstream:read("*a") or ""
+if upstream then upstream:close() end
+if not text:find("caelestia app", 1, true) then
+    vars.terminal      = "foot"
+    vars.browser       = "zen-browser"
+    vars.editor        = "code"
+    vars.fileExplorer  = "foot fish -C yazi"
+    vars.audioSettings = "pavucontrol"
+end
+
+return vars

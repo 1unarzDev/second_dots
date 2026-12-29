@@ -1,0 +1,22 @@
+{
+    "apps": {
+        "terminal": [
+            "foot"
+        ],
+        "browser": [
+            "zen-browser"
+        ],
+        "editor": [
+            "code"
+        ],
+        "fileExplorer": [
+            "foot",
+            "fish",
+            "-C",
+            "yazi"
+        ],
+        "audioSettings": [
+            "pavucontrol"
+        ]
+    }
+}

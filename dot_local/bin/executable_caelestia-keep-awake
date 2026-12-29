@@ -42,14 +42,14 @@ class AwakeState:
 
 
 def read_enabled(env):
-    r = call(['caelestia', 'shell', 'idleInhibitor', 'isEnabled'], env)
+    r = call(['qs', '-c', 'caelestia', 'ipc', 'call', 'idleInhibitor', 'isEnabled'], env)
     if r is None or r.returncode or r.stdout.strip() not in ('true', 'false'):
         return None
     return r.stdout.strip() == 'true'
 
 
 def restore_enabled(env):
-    r = call(['caelestia', 'shell', 'idleInhibitor', 'enable'], env)
+    r = call(['qs', '-c', 'caelestia', 'ipc', 'call', 'idleInhibitor', 'enable'], env)
     return r is not None and r.returncode == 0
 
 

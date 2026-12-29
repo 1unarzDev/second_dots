@@ -43,4 +43,13 @@ class Startup(unittest.TestCase):
         self.assertTrue(m.wake_displays(run))
         self.assertEqual(calls[-1],('hyprctl','-r','dispatch','dpms','on'))
 
+    def test_starts_a_missing_shell_once_per_wait(self):
+        calls=[]
+        def run(*args):
+            calls.append(args)
+            started=args[0]=='hyprctl' or ('qs','-c','caelestia','-n','-d') in calls
+            return SimpleNamespace(returncode=0 if started else 255,stdout='ok' if args[0]=='hyprctl' else 'true')
+        m.startup_lock(run,lambda _:None)
+        self.assertEqual(calls.count(('qs','-c','caelestia','-n','-d')),1)
+
 unittest.main()

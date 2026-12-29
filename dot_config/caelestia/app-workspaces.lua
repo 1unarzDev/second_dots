@@ -23,7 +23,7 @@ M.LABELS = {
 local pending = {} -- workspace name -> timer of a launch without a window yet
 
 local function toast(kind, title, text, icon)
-    hl.exec_cmd(("caelestia shell toaster %s '%s' '%s' %s"):format(kind, title, text, icon))
+    hl.exec_cmd(("qs -c caelestia ipc call toaster %s '%s' '%s' %s"):format(kind, title, text, icon))
 end
 
 local function settle(name)

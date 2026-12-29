@@ -3,6 +3,12 @@
 import subprocess
 import time
 
+# Quickshell itself, not `caelestia shell`: its commands changed in CLI 2.0
+IPC = ('qs', '-c', 'caelestia', 'ipc', 'call')
+# Without a shell for this many tries, start one: a session must not stay
+# unlocked because its config still starts the shell the old way.
+START_AFTER = 30
+
 
 def command(*args):
     try:
@@ -26,14 +32,20 @@ def wake_displays(run):
 def startup_lock(run=command, sleep=time.sleep):
     # Boot/VT switching may leave outputs asleep. Wake before creating lock surfaces.
     wake_displays(run)
+    missing = 0
     while True:
-        result = run('caelestia', 'shell', 'lock', 'lock')
+        result = run(*IPC, 'lock', 'lock')
         if result is not None and result.returncode == 0:
-            state = run('caelestia', 'shell', 'lock', 'isLocked')
+            state = run(*IPC, 'lock', 'isLocked')
             if state is not None and state.returncode == 0 and state.stdout.strip() == 'true':
                 # Wake once more after surfaces exist; never wait for mouse/keyboard input.
                 if wake_displays(run):
                     return
+        else:
+            missing += 1
+            if missing == START_AFTER:
+                missing = 0
+                run('qs', '-c', 'caelestia', '-n', '-d')  # -n: never a second one
         sleep(0.1)
 
 
