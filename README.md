@@ -64,6 +64,9 @@ These are never managed or removed by chezmoi:
   apply again to finish any deferred Sine setup.
 - Yazi plugins and theme, declared Git repositories, and shared developer tools
   (Node/nvm, pnpm, uv, Go, micromamba, Rust, DVC).
+- Login: with automatic login, `startup-gate.lua` ignores all input until the
+  lock is confirmed. If the lock never comes, log in on a TTY (Ctrl+Alt+F3) and
+  run `startup-gate-open`.
 - Idle handling: lock at 10 minutes, blank at 20, suspend at 30 unless Keep Awake
   is on.
 

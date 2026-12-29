@@ -24,12 +24,15 @@ class Startup(unittest.TestCase):
             return SimpleNamespace(returncode=0,stdout='ok')
         m.startup_lock(run,waits.append)
         self.assertEqual(calls[0],('hyprctl','-r','dispatch','hl.dsp.dpms({ action = "enable" })'))
-        self.assertEqual(calls[-2][-1],'isLocked')
-        self.assertEqual(calls[-1],calls[0])
+        self.assertEqual(calls[-3][-1],'isLocked')
+        self.assertEqual(calls[-2],calls[0])
+        self.assertEqual(calls[-1],('hyprctl','eval','require("startup-gate").open()'))
+        self.assertEqual(sum('startup-gate' in c[-1] for c in calls),1,'input is allowed only after the lock is confirmed')
         self.assertEqual(len(waits),2)
     def test_failed_final_wake_is_retried(self):
         wakes=iter([0,1,1,0]);waits=[]
         def run(*args):
+            if args[1]=='eval':return SimpleNamespace(returncode=0,stdout='ok')
             if args[0]=='hyprctl':return SimpleNamespace(returncode=next(wakes),stdout='ok')
             return SimpleNamespace(returncode=0,stdout='true')
         m.startup_lock(run,waits.append)

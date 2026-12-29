@@ -40,6 +40,8 @@ def startup_lock(run=command, sleep=time.sleep):
             if state is not None and state.returncode == 0 and state.stdout.strip() == 'true':
                 # Wake once more after surfaces exist; never wait for mouse/keyboard input.
                 if wake_displays(run):
+                    # Input was ignored until now; with the lock up it is safe
+                    run('hyprctl', 'eval', 'require("startup-gate").open()')
                     return
         else:
             missing += 1

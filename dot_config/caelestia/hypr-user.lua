@@ -71,6 +71,9 @@ hl.bind("SUPER + ALT + L", fn.resize_active_window(10, 0), { repeating = true })
 hl.bind("SUPER + ALT + K", fn.resize_active_window(0, -10), { repeating = true })
 hl.bind("SUPER + ALT + J", fn.resize_active_window(0, 10), { repeating = true })
 
+-- Ignore all input after automatic login until the lock below is confirmed.
+require("startup-gate")
+
 -- Wake the outputs and lock as soon as shell IPC is ready, without an input event.
 hl.on("hyprland.start", function()
     hl.exec_cmd('"$HOME/.local/bin/caelestia-startup-lock"')

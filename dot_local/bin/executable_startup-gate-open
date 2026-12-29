@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# From a TTY: accept input again when the lock never came up (see startup-gate.lua)
+for dir in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/hypr/*/; do
+    HYPRLAND_INSTANCE_SIGNATURE=$(basename "$dir") hyprctl eval 'require("startup-gate").open()'
+done
