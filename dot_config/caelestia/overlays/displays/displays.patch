@@ -1,0 +1,109 @@
+--- a/modules/nexus/NexusState.qml
++++ b/modules/nexus/NexusState.qml
+@@ -1,8 +1,11 @@
+ import QtQuick
+ import Quickshell
+ import Quickshell.Bluetooth
++import qs.services
+ 
+ QtObject {
++    id: state
++
+     property ShellScreen screen
+     property bool isWindow
+     property bool animatingContainer
+@@ -16,8 +19,25 @@
+     property int editingVpnIndex: -1
+     property string selectedNetworkSsid
+     property string selectedEthernetInterface
++    property var selectedMonitor
+     property bool networkDetailsFromSaved
+ 
++    property Connections monitorsConnection: Connections {
++        function onMonitorsChanged(): void {
++            if (state.selectedMonitor) {
++                for (let i = 0; i < Hyprctl.monitors.length; i++) {
++                    if (Hyprctl.monitors[i].name === state.selectedMonitor.name) {
++                        state.selectedMonitor = Hyprctl.monitors[i];
++                        return;
++                    }
++                }
++                state.selectedMonitor = null;
++            }
++        }
++
++        target: Hyprctl
++    }
++
+     signal close
+     signal subPageOpened(idx: int)
+     signal subPageClosed
+--- a/modules/nexus/PageCompRegistry.qml
++++ b/modules/nexus/PageCompRegistry.qml
+@@ -11,6 +11,7 @@
+ import qs.modules.nexus.pages.apps
+ import qs.modules.nexus.pages.audio
+ import qs.modules.nexus.pages.bluetooth
++import qs.modules.nexus.pages.monitors
+ import qs.modules.nexus.pages.network
+ import qs.modules.nexus.pages.panels
+ import qs.modules.nexus.pages.services
+@@ -39,6 +40,17 @@
+                 }
+             }
+         },
++        Component {
++            // Display / Monitors
++            StackPage {
++                Component {
++                    MonitorsPane {}
++                }
++                Component {
++                    MonitorDetail {}
++                }
++            }
++        },
+ 
+         // Connectivity
+         Component {
+--- a/modules/nexus/PageRegistry.qml
++++ b/modules/nexus/PageRegistry.qml
+@@ -16,13 +16,12 @@
+         },
+ 
+         // Connectivity
+-        // TODO
+-        // {
+-        //     label: Tr.tr("Display"),
+-        //     icon: "monitor",
+-        //     description: Tr.tr("Output configuration"),
+-        //     category: "connectivity"
+-        // },
++        {
++            label: qsTr("Display"),
++            icon: "monitor",
++            description: qsTr("Output configuration"),
++            category: "connectivity"
++        },
+         {
+             label: Tr.tr("Network"),
+             icon: "wifi",
+--- a/shell.qml
++++ b/shell.qml
+@@ -8,6 +8,7 @@
+ import Quickshell
+ import Caelestia.Config
+ import qs.services
++import qs.modules
+ import qs.modules.background
+ import qs.modules.drawers
+ import qs.modules.lock
+@@ -43,6 +44,8 @@
+     // Modules
+     Background {}
+     Drawers {}
++    MonitorIdentifier {}
++    MonitorConfirm {}
+ 
+     Loader {
+         active: Config.lock.enabled

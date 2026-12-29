@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# display-recover [--all]: get a usable display back without the desktop shell.
+# Works from a TTY (Ctrl+Alt+F3, log in, run it, then Ctrl+Alt+F1 or F2).
+#   (nothing)  undo a change that is still waiting, else restore the saved layout
+#   --all      turn every display on at its preferred mode, side by side;
+#              nothing is saved, so logging in again restores the saved layout
+set -euo pipefail
+run=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr
+found=0
+for dir in "$run"/*/; do
+    export HYPRLAND_INSTANCE_SIGNATURE=$(basename "$dir")
+    hyprctl version >/dev/null 2>&1 || continue
+    found=1
+    if [[ ${1:-} == --all ]]; then
+        hyprctl eval 'for _, m in ipairs(hl.get_monitors({ all = true })) do hl.monitor({ output = m.name, disabled = false, mirror = "none", mode = "preferred", position = "auto", scale = 1, transform = 0 }) end'
+    elif [[ $(hyprctl eval 'local g = require("display-guard"); g.revert(g.token())') == ok ]]; then
+        echo 'Undid the display change that was waiting.'
+    else
+        hyprctl reload
+    fi
+    hyprctl eval 'hl.dispatch(hl.dsp.dpms({ action = "enable" }))' >/dev/null
+done
+((found)) || { echo 'No running Hyprland found.' >&2; exit 1; }

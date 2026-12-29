@@ -238,10 +238,10 @@ restart_shell() {
     shell_running || return 0
     stop_shell
     if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && \
-            [[ $(hyprctl eval 'hl.exec_cmd("caelestia shell -d")' 2>/dev/null) == ok* ]]; then
+            [[ $(hyprctl eval 'hl.exec_cmd("qs -c caelestia -n -d")' 2>/dev/null) == ok* ]]; then
         return 0
     fi
-    setsid -f caelestia shell -d >/dev/null 2>&1 < /dev/null
+    setsid -f qs -c caelestia -n -d >/dev/null 2>&1 < /dev/null
 }
 
 cmd_enable() {
@@ -405,7 +405,14 @@ cmd_refresh() {
     chmod -R u+w "$tmp/a"
     while IFS= read -r o; do
         [[ $(basename "$o") < $name ]] || continue
-        apply_overlay "$tmp/a" "$o" || die "earlier overlay $(basename "$o") does not apply; fix it first"
+        # One that does not fit is left out, as in a build
+        cp -a "$tmp/a" "$tmp/try"
+        if apply_overlay "$tmp/try" "$o"; then
+            rm -rf "$tmp/a"
+            mv "$tmp/try" "$tmp/a"
+        else
+            rm -rf "$tmp/try"
+        fi
     done < <(active_overlays)
     if [[ -d $dir/files ]]; then
         cp -a "$dir/files/." "$tmp/a/"

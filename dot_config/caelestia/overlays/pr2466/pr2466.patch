@@ -1,0 +1,26 @@
+diff --git a/components/effects/ColouredIcon.qml b/components/effects/ColouredIcon.qml
+index 29aa14641f..de7266f2b6 100644
+--- a/components/effects/ColouredIcon.qml
++++ b/components/effects/ColouredIcon.qml
+@@ -19,7 +19,7 @@ IconImage {
+         VisualAnalyser {
+             id: analyser
+ 
+-            source: root.source
++            source: root.status === Image.Ready ? root.source : ""
+         }
+     }
+ }
+diff --git a/components/widgets/notifs/NotifAvatar.qml b/components/widgets/notifs/NotifAvatar.qml
+index acb1bc39ed..5be984cfc2 100644
+--- a/components/widgets/notifs/NotifAvatar.qml
++++ b/components/widgets/notifs/NotifAvatar.qml
+@@ -211,7 +211,7 @@ Item {
+             VisualAnalyser {
+                 id: analyser
+ 
+-                source: fadeIcon.source
++                source: fadeIcon.status === Image.Ready ? fadeIcon.source : ""
+             }
+         }
+     }

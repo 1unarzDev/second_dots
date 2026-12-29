@@ -261,6 +261,8 @@ local function snapshot(all)
     return out
 end
 
+M.snapshot = snapshot
+
 local function active_id()
     local ws = hl.get_active_workspace()
     if ws and type(ws.id) == "number" and ws.id >= 1 then return ws.id end
@@ -379,7 +381,11 @@ local function settle(profile)
     if pending then pending:set_enabled(false) end
     pending = hl.timer(function()
         pending = nil
-        if profile then M.apply_profile() end
+        -- Turning a display off in a preview raises the same event as
+        -- unplugging it; the saved layout must not undo the preview
+        local ok, guard = pcall(require, "display-guard")
+        local previewing = ok and guard.outputs_changed()
+        if profile and not previewing then M.apply_profile() end
         M.assign_workspaces()
     end, { timeout = 300, type = "oneshot" })
 end

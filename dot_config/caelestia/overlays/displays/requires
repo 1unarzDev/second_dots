@@ -1,0 +1,2 @@
+# The 2.7 port of pr1629 and pr1629-local, which retire where this applies
+services/InternalIpc.qml

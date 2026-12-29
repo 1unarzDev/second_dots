@@ -1,0 +1,2 @@
+# The code this fixes arrived with 2.6 and 2.7
+services/InternalIpc.qml

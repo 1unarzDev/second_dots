@@ -14,6 +14,10 @@ SOURCE = Path(__file__).resolve().parents[1]
 TOOL = SOURCE / 'dot_local/bin/executable_caelestia-overlay'
 OVERLAYS = SOURCE / 'dot_config/caelestia/overlays'
 STOCK = Path('/etc/xdg/quickshell/caelestia')
+# Shell 2.7 has this file: `displays` and `pr2466` need it, and the pr1629
+# overlays that `displays` replaces retire with it
+NEW = (STOCK / 'services/InternalIpc.qml').exists()
+WAITING = ['displays', 'pr2466']  # skipped on an older shell
 
 
 def run(home, fn):
@@ -43,30 +47,33 @@ class Overlay(unittest.TestCase):
 
     def test_all_overlays_apply_to_installed_shell(self):
         tree = self.build()
-        self.assertEqual((tree / '.overlay-skipped').read_text().strip(), '')
+        self.assertEqual((tree / '.overlay-skipped').read_text().split(), [] if NEW else WAITING)
         self.assertIn('MonitorProfiles.save', (tree / 'services/Monitors.qml').read_text())
         self.assertIn('ConfirmBar {', (tree / 'modules/nexus/pages/monitors/MonitorDetail.qml').read_text())
         self.assertTrue((tree / 'modules/MonitorConfirm.qml').exists())
         stamp = (tree / '.overlay-stamp').read_text()
-        self.assertIn(':pr1629 ', stamp)
-        self.assertIn(':pr1629-local ', stamp)
+        for name in ['displays'] if NEW else ['pr1629', 'pr1629-local']:
+            self.assertIn(f':{name} ', stamp)
 
+    @unittest.skipIf(NEW, 'the pr1629 overlays are retired')
     def test_broken_overlay_is_skipped_without_the_others(self):
         patch = self.overlays / 'pr1629-local/pr1629-local.patch'
         patch.write_text(patch.read_text().replace('     function keepChanges(): void {', '     function nope(): void {'))
         tree = self.build()
-        self.assertEqual((tree / '.overlay-skipped').read_text().split(), ['pr1629-local'])
+        self.assertEqual((tree / '.overlay-skipped').read_text().split(), ['displays', 'pr1629-local', 'pr2466'])
         self.assertTrue((tree / 'services/Monitors.qml').exists())
         self.assertFalse((tree / 'modules/MonitorConfirm.qml').exists(), 'files/ of a skipped overlay must not leak')
 
+    @unittest.skipIf(NEW, 'the pr1629 overlays are retired')
     def test_requires_skips_overlay_when_dependency_missing(self):
         shutil.rmtree(self.overlays / 'pr1629')
         tree = self.build()
-        self.assertEqual((tree / '.overlay-skipped').read_text().split(), ['pr1629-local'])
+        self.assertEqual((tree / '.overlay-skipped').read_text().split(), ['displays', 'pr1629-local', 'pr2466'])
         self.assertFalse((tree / 'services/MonitorProfiles.qml').exists())
         self.assertIn('Services.IdleInhibitor.enabled', (tree / 'modules/IdleMonitors.qml').read_text(),
                       'an overlay that needs nothing still applies')
 
+    @unittest.skipIf(NEW, 'the pr1629 overlays are retired')
     def test_build_fails_cleanly_when_nothing_applies(self):
         shutil.rmtree(self.overlays / 'pr1629')
         shutil.rmtree(self.overlays / 'keep-awake')
@@ -80,13 +87,16 @@ class Overlay(unittest.TestCase):
             env = os.environ | {'LANG': lang, 'LC_ALL': lang, 'LC_COLLATE': lang}
             with unittest.mock.patch.dict(os.environ, env):
                 result = run(self.home, 'active_overlays | xargs -n1 basename')
-            self.assertEqual(result.stdout.split(), ['keep-awake', 'pr1629', 'pr1629-local'], lang)
+            self.assertEqual(result.stdout.split(), ['displays', 'pr2466'] if NEW else
+                             ['displays', 'keep-awake', 'pr1629', 'pr1629-local', 'pr2466'], lang)
 
+    @unittest.skipIf(NEW, 'the pr1629 overlays are retired')
     def test_stamp_changes_with_files_tree(self):
         before = run(self.home, 'desired_stamp').stdout
         (self.overlays / 'pr1629-local/files/services/DisplayPresets.qml').write_text('// changed\n')
         self.assertNotEqual(before, run(self.home, 'desired_stamp').stdout)
 
+    @unittest.skipIf(NEW, 'the pr1629 overlays are retired')
     def test_refresh_is_a_no_op_when_patch_fits(self):
         patch = self.overlays / 'pr1629-local/pr1629-local.patch'
         before = patch.read_text()
