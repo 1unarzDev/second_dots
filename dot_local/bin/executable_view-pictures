@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Pictures in mpv, which otherwise closes one after a few seconds.
+# The arrows go through the pictures of the folder; q or Esc closes.
+exec mpv --no-terminal --force-window=yes --image-display-duration=inf --loop-playlist=inf \
+  --autocreate-playlist=filter --directory-filter-types=image --title='${filename}' \
+  --input-conf=memory://$'RIGHT playlist-next\nLEFT playlist-prev\nSPACE playlist-next\nESC quit\n' -- "$@"

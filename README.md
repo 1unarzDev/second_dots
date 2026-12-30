@@ -101,6 +101,7 @@ These are never committed. Copy them to each device:
   Shift+arrows move a display or a list entry, Esc goes back.
 - Super+V: clipboard history; Super+X: phone transfers (Tab switches between the
   two). Super+Alt+X: send the clipboard at once; Super+Shift+X: send part of the
+- Pictures open in mpv (`view-pictures`): the arrows go through the folder, q or Esc closes.
   screen; Super+Shift+V: copy the newest text from the phone; Yazi c p: send files. Set up once with `drop setup URL`.
 - Super+F: files, in CX where it has `cx browse` (`'` and a device's letter show
   another machine), else in Yazi; `file-manager --yazi` always opens Yazi.

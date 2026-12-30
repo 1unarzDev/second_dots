@@ -23,6 +23,8 @@ packages:
 
     # --- System & Audio/Bluetooth ---
     - python
+    - python-dbus
+    - python-gobject
     - curl
     - xdg-utils
     - glib2
@@ -30,6 +32,7 @@ packages:
     - power-profiles-daemon
     - avahi
     - ffmpeg
+    - mpv
     - poppler
     - fd
     - fzf
