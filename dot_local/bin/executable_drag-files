@@ -1,0 +1,5 @@
+#!/bin/sh
+# A small window to drag files from, all of them in one go (Ctrl+N in the file
+# manager). It closes after the drop. Many files show as a number only.
+[ $# -gt 6 ] && all=-A || all=-a
+exec dragon-drop -x "$all" -T "$@"

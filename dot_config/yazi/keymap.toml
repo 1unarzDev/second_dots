@@ -5,8 +5,8 @@ desc = "Mount manager"
 
 [[mgr.prepend_keymap]]
 on = [ "<C-n>" ]
-run = 'shell -- dragon-drop -x -i -T %s'
-desc = "Drag selected files with dragon-drop"
+run = 'shell -- drag-files %s'
+desc = "Drag the selected files, all at once"
 
 [[mgr.prepend_keymap]]
 on = [ "<C-o>" ]
