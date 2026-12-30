@@ -87,6 +87,14 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start caelestia-keep-awake.service")
 end)
 
+-- Send to the phone and back. Does nothing on a computer that is not set up.
+for keys, action in pairs({ ["SUPER + X"] = "", ["SUPER + SHIFT + X"] = "shot", ["SUPER + ALT + X"] = "list", ["SUPER + SHIFT + V"] = "last" }) do
+    hl.bind(keys, hl.dsp.exec_cmd('"$HOME/.local/bin/drop" ' .. action))
+end
+hl.on("hyprland.start", function()
+    hl.exec_cmd("systemctl --user start drop.service")
+end)
+
 -- Optional per-host fallback rules in an unmanaged hypr-monitors.lua next to
 -- this file. Layouts kept from the Displays page override it.
 local monitors = os.getenv("HOME") .. "/.config/caelestia/hypr-monitors.lua"

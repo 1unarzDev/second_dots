@@ -12,3 +12,8 @@ desc = "Drag selected files with dragon-drop"
 on = [ "<C-o>" ]
 run = "open --interactive"
 desc = "Choose an application"
+
+[[mgr.prepend_keymap]]
+on = [ "c", "p" ]
+run = 'shell --orphan -- drop %s'
+desc = "Send selected files to the phone"

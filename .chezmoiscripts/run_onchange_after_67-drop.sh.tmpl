@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# {{ include "dot_local/bin/executable_drop" | sha256sum }}
+# {{ include "dot_config/systemd/user/drop.service" | sha256sum }}
+systemctl --user daemon-reload
+systemctl --user try-restart drop.service

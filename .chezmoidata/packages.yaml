@@ -90,6 +90,7 @@ packages:
     - seahorse
     - cliphist
     - wl-clipboard
+    - qrencode
     - thunar
 
   aur:

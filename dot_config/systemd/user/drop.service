@@ -1,0 +1,9 @@
+[Unit]
+Description=Show things sent from the phone (drop)
+ConditionPathExists=%h/.config/drop/config.json
+
+[Service]
+ExecStart=%h/.local/bin/drop listen
+Restart=always
+RestartSec=10
+RestartPreventExitStatus=2
