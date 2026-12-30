@@ -37,7 +37,7 @@ Item {
         const wanted = text => words.every(w => text.toLowerCase().includes(w));
         if (!phone)
             return Share.clips.filter(c => wanted(c.image ? `picture image ${c.image}` : c.text)).slice(0, 200).map(clipRow);
-        const sent = Share.items.filter(i => wanted(`${i.text ?? i.name} ${i.device}`)).map(itemRow);
+        const sent = Share.items.filter(i => wanted(`${i.text ?? i.name} ${i.items?.map(f => f.name).join(" ") ?? ""} ${i.device}`)).map(itemRow);
         return words.length ? sent : [...sendRows(), ...sent];
     }
 
@@ -68,6 +68,7 @@ Item {
 
     function itemRow(i: var): var {
         const text = i.kind === "text";
+        const group = i.kind === "group";
         const when = new Date(i.at);
         const today = when.toDateString() === new Date().toDateString();
         const size = i.size >= 1e6 ? `${(i.size / 1e6).toFixed(1)} MB` : `${Math.ceil(i.size / 1e3)} kB`;
@@ -75,10 +76,10 @@ Item {
         return {
             key: `i${i.id}`,
             id: i.id,
-            icon: text ? (i.actions.includes("open") ? "link" : "notes") : i.mime.startsWith("video/") ? "movie" : i.mime.startsWith("image/") ? "image" : i.mime.startsWith("audio/") ? "music_note" : "draft",
+            icon: group ? (i.mime ? "photo_library" : "folder_copy") : text ? (i.actions.includes("open") ? "link" : "notes") : i.mime.startsWith("video/") ? "movie" : i.mime.startsWith("image/") ? "image" : i.mime.startsWith("audio/") ? "music_note" : "draft",
             title: text ? i.text.trim().split("\n")[0] : i.name,
             sub: [who, Qt.formatDateTime(when, today ? "HH:mm" : "d MMM HH:mm"), ...(text ? [] : [size])].join("  ·  "),
-            thumb: i.picture ?? "",
+            thumbs: i.pictures ?? [],
             enter: text ? "copy" : "open",
             shift: text ? "open" : "save",
             actions: [...i.actions, "remove"]

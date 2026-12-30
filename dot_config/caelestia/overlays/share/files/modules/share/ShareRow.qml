@@ -15,7 +15,9 @@ Item {
     required property ListView list
 
     readonly property bool current: ListView.isCurrentItem
-    readonly property bool picture: !!modelData.thumb || !!modelData.clipThumb
+    readonly property var pictures: modelData.clipThumb ? [clipFile] : modelData.thumbs ?? []
+    readonly property bool picture: pictures.length > 0
+    property string clipFile
 
     signal hovered(index: int, at: point)
     signal activated(row: var)
@@ -58,15 +60,32 @@ Item {
             radius: Tokens.rounding.medium
             color: Colours.tPalette.surfaceContainerHigh
 
-            Image {
-                id: image
+            // One picture, two or three side by side, or four
+            Grid {
+                id: grid
+
+                readonly property int count: root.pictures.length
 
                 anchors.fill: parent
-                asynchronous: true
-                cache: false
-                fillMode: Image.PreserveAspectCrop
-                sourceSize.width: 320
-                source: root.modelData.thumb ? `file://${encodeURI(root.modelData.thumb)}` : ""
+                columns: count === 4 ? 2 : count
+                spacing: 2
+
+                Repeater {
+                    model: root.pictures
+
+                    Image {
+                        required property string modelData
+
+                        width: (grid.width - grid.spacing * (grid.columns - 1)) / grid.columns
+                        height: grid.count === 4 ? (grid.height - grid.spacing) / 2 : grid.height
+                        asynchronous: true
+                        cache: false
+                        autoTransform: true
+                        fillMode: Image.PreserveAspectCrop
+                        sourceSize.width: 320
+                        source: modelData ? `file://${modelData.split("/").map(encodeURIComponent).join("/")}` : ""
+                    }
+                }
             }
         }
 
@@ -120,6 +139,6 @@ Item {
     Process {
         running: !!root.modelData.clipThumb
         command: ["sh", "-c", "umask 077; mkdir -p \"$1\"; f=\"$1/$2\"; [ -s \"$f\" ] || { cliphist decode \"$2\" > \"$f.$$\" && mv \"$f.$$\" \"$f\"; }", "sh", Share.thumbs, root.modelData.clipThumb ?? ""]
-        onExited: image.source = `file://${Share.thumbs}/${root.modelData.clipThumb}` // qmllint disable signal-handler-parameters
+        onExited: root.clipFile = `${Share.thumbs}/${root.modelData.clipThumb}` // qmllint disable signal-handler-parameters
     }
 }

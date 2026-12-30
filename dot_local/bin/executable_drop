@@ -2,7 +2,8 @@
 """drop: send things to your phone and back.
 
   drop                 send the clipboard (text, picture or copied files)
-  drop FILE...         send files, also NAME:/path from another computer;
+  drop FILE...         send files, several as one bundle; also NAME:/path from
+                       another computer;
                        `drop -` sends standard input as text
   drop pick            choose files in a window and send them
   drop shot            select part of the screen and send it
@@ -32,6 +33,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import uuid
 
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'drop'
 CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'drop'
@@ -216,16 +218,16 @@ def send_text(text):
     return patiently(lambda: request('POST', 'items', {'text': text}))
 
 
-def send_file(path, progress=lambda done, size: None):
+def send_file(path, progress=lambda done, size: None, bundle=None, label=''):
     """Send one file; while it runs, RUNNING/<pid> says how far it is."""
     note = RUNNING / str(os.getpid())
 
     def report(done, size):
-        note.write_text(json.dumps({'name': Path(path).name, 'done': done, 'size': size}))
+        note.write_text(json.dumps({'name': Path(path).name + label, 'done': done, 'size': size}))
         progress(done, size)
     RUNNING.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
-        return _send_file(Path(path), report)
+        return _send_file(Path(path), report, bundle)
     finally:
         note.unlink(missing_ok=True)
 
@@ -243,11 +245,11 @@ def sending():
     return found
 
 
-def _send_file(path, progress):
+def _send_file(path, progress, bundle=None):
     if path.is_dir():
         with tempfile.TemporaryDirectory(dir='/var/tmp') as folder:
             packed = shutil.make_archive(str(Path(folder) / path.resolve().name), 'zip', path)
-            return _send_file(Path(packed), progress)
+            return _send_file(Path(packed), progress, bundle)
     try:
         size = path.stat().st_size
     except OSError as error:
@@ -255,7 +257,7 @@ def _send_file(path, progress):
     if not size:
         raise Problem(f'{path.name} is empty')
     mime = mimetypes.guess_type(path.name)[0] or 'application/octet-stream'
-    made = patiently(lambda: request('POST', 'items', {'name': path.name, 'mime': mime, 'size': size}))
+    made = patiently(lambda: request('POST', 'items', {'name': path.name, 'mime': mime, 'size': size, **(bundle or {})}))
     done = 0
     progress(0, size)
     with path.open('rb') as file:
@@ -287,11 +289,15 @@ def fetch(host, path, folder):
 
 
 def send_files(paths):
-    def one(path):
+    """Send files, several as one bundle; one that fails does not stop the rest."""
+    paths, sent, problems = list(paths), [], []
+    bundle = {'group': str(uuid.uuid4()), 'of': len(paths)} if len(paths) > 1 else None
+
+    def one(path, label):
         there = ELSEWHERE.fullmatch(str(path))
         if there and not os.path.exists(path):
             with tempfile.TemporaryDirectory(dir='/var/tmp') as folder:
-                return one(fetch(there[1], there[2], folder))
+                return one(fetch(there[1], there[2], folder), label)
         shown = 0
 
         def progress(done, size):
@@ -301,8 +307,19 @@ def send_files(paths):
             elif size > 50e6 and done < size and time.monotonic() - shown > 1.5:
                 shown = time.monotonic()
                 notify('Sending', f'{Path(path).name}  {done * 100 // size}%', extra=['-h', 'string:x-canonical-private-synchronous:drop-send', '-h', f'int:value:{done * 100 // size}'])
-        return send_file(path, progress)['name']
-    return [one(p) for p in paths]
+        return send_file(path, progress, bundle, label)['name']
+    for n, path in enumerate(paths, 1):
+        try:
+            sent.append(one(path, f' ({n} of {len(paths)})' if bundle else ''))
+        except Problem as problem:
+            problems.append(str(problem))
+    if problems:
+        raise Problem('; '.join(problems[:3]) + (f'. The other {len(sent)} were sent' if sent else ''))
+    return sent
+
+
+def names(sent):
+    return ', '.join(sent) if len(sent) < 4 else f'{len(sent)} files'
 
 
 def clipboard():
@@ -337,7 +354,7 @@ def send_clipboard():
         send_text(content)
         return ' '.join(content.split())[:80]
     if kind == 'files':
-        return ', '.join(send_files(content))
+        return names(send_files(content))
     return send_picture(content, mimetypes.guess_extension(mime[0]) or '.png')
 
 
@@ -384,7 +401,7 @@ def pick():
     if paths[0].startswith('/'):  # the next choice starts here again, not on another computer
         STATE.mkdir(parents=True, exist_ok=True)
         memory.write_text(str(Path(paths[0]).parent))
-    return ', '.join(send_files(paths))
+    return names(send_files(paths))
 
 
 def send_shot():
@@ -440,7 +457,65 @@ def downloads():
     return Path(found) if found and Path(found) != Path.home() else Path.home() / 'Downloads'
 
 
+def bundled(items):
+    """Files that were sent together as one item of kind 'group', where the latest of them is."""
+    groups = {}
+    for item in items:
+        groups.setdefault(item.get('group') or item['id'], []).insert(0, item)
+    return [members[0] if len(members) == 1 else bundle(members) for members in groups.values()]
+
+
+def bundle(members):
+    pictures = all(PICTURE.match(i['mime']) for i in members)
+    videos = all(i['mime'].startswith('video/') for i in members)
+    return members[-1] | {'id': members[0]['group'], 'kind': 'group', 'items': members, 'size': sum(i['size'] for i in members), 'mime': 'image/*' if pictures else '',
+                          'name': f"{len(members)} {'photos' if pictures else 'videos' if videos else 'files'}"}
+
+
+def launch(*command):
+    subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def view(paths, still):
+    """Pictures (and videos among them) in mpv: the arrows leaf through, q or Esc closes."""
+    if not shutil.which('mpv'):
+        return launch('xdg-open', str(paths[0]))
+    keys = 'RIGHT playlist-next\nLEFT playlist-prev\nSPACE playlist-next\n' if still else ''
+    launch('mpv', '--no-terminal', '--image-display-duration=inf', '--loop-playlist=inf', f'--input-conf=memory://{keys}ESC quit\n',
+           '--title=${filename}' + ('  ${playlist-pos-1} of ${playlist-count}' if len(paths) > 1 else ''), '--', *map(str, paths))
+
+
+def act_group(group, action):
+    if action == 'save':
+        base = downloads() / time.strftime(f"{group['name']} from {group['device']} %Y-%m-%d %H.%M", time.localtime(group['at'] / 1000))
+        folder, n = base, 1
+        while folder.exists():
+            folder, n = base.with_name(f'{base.name} ({n})'), n + 1
+        for item in group['items']:
+            download(item, folder, next(iter(kept(item)), None))
+        notify('Saved', str(folder).replace(str(Path.home()), '~', 1))
+        return
+    paths = [cached(i) for i in group['items']]
+    if action == 'copy':  # as files, to paste into a folder, a chat or a mail
+        copy(''.join(p.as_uri() + '\r\n' for p in paths).encode(), 'text/uri-list')
+    elif all(visible(i) for i in group['items']):
+        view(paths, all(PICTURE.match(i['mime']) for i in group['items']))
+    else:
+        folder = CACHE / group['id'] / group['name']
+        if not folder.is_dir() or len(list(folder.iterdir())) < len(paths):
+            shutil.rmtree(folder, ignore_errors=True)
+            for item, path in zip(group['items'], paths):
+                download(item, folder, path)
+        launch('xdg-open', str(folder))
+
+
+def visible(item):
+    return bool(PICTURE.match(item['mime'])) or item['mime'].startswith('video/')
+
+
 def act(item, action):
+    if item['kind'] == 'group':
+        return act_group(item, 'open' if action == 'default' else action)
     if item['kind'] == 'text':
         if action == 'open':
             subprocess.Popen(['xdg-open', item['text'].strip()], start_new_session=True)
@@ -450,7 +525,7 @@ def act(item, action):
     if action == 'copy':
         copy_picture(cached(item), item['mime'])
     elif action in ('open', 'default'):
-        subprocess.Popen(['xdg-open', str(cached(item))], start_new_session=True)
+        view([cached(item)], True) if PICTURE.match(item['mime']) else launch('xdg-open', str(cached(item)))
     elif action == 'save':
         path = download(item, downloads(), next(iter(kept(item)), None))
         notify('Saved', str(path).replace(str(Path.home()), '~', 1))
@@ -459,15 +534,18 @@ def act(item, action):
 def choices(item):
     if item['kind'] == 'text':
         return [('copy', 'Copy'), *([('open', 'Open')] if LINK.match(item['text'].strip()) else [])]
+    if item['kind'] == 'group':
+        return [('copy', 'Copy all'), ('open', 'Open'), ('save', 'Save all')]
     return [*([('copy', 'Copy')] if PICTURE.match(item['mime']) else []), ('open', 'Open'), ('save', 'Save')]
 
 
 def show(item):
     """One arrival: a notification, then whatever is chosen on it."""
-    extra, picture = [], item['kind'] == 'file' and PICTURE.match(item['mime']) and item['size'] < 15e6
+    first = item['items'][0] if item['kind'] == 'group' else item
+    extra, picture = [], first['kind'] == 'file' and PICTURE.match(first['mime']) and first['size'] < 15e6
     try:
         if picture:
-            extra = ['-h', f'string:image-path:{cached(item)}']
+            extra = ['-h', f'string:image-path:{cached(first)}']
         body = item['text'][:300] if item['kind'] == 'text' else item['name']
         chosen = notify(f"From {item['device']}", body, actions=choices(item), extra=extra)
         if chosen:
@@ -479,18 +557,19 @@ def show(item):
 def data():
     """Everything the shell's panel shows, as JSON."""
     try:
-        found = request('GET', 'items?limit=60')
+        found = request('GET', 'items?limit=200')
     except Problem as problem:
         return {'error': str(problem), 'sending': sending()}
+    found['items'] = bundled(found['items'])[:60]
     for item in found['items']:
         item['actions'] = [name for name, _ in choices(item)]
-        if item['kind'] == 'file' and PICTURE.match(item['mime']):
-            item['picture'] = next(map(str, kept(item)), '')
+        pictures = [i for i in item.get('items', [item]) if i['kind'] == 'file' and PICTURE.match(i['mime'])]
+        item['pictures'] = [str(kept(i)[0]) for i in pictures if kept(i)][:4]
     return found | {'sending': sending()}
 
 
 def act_on(number, action):
-    item = next((i for i in request('GET', 'items?limit=200')['items'] if i['id'] == number), None)
+    item = next((i for i in bundled(request('GET', 'items?limit=200')['items']) if i['id'] == number), None)
     if not item:
         raise Problem('That is no longer there')
     act(item, action)
@@ -516,6 +595,7 @@ def choose():
     data = request('GET', 'items?limit=100')
     if not data['items']:
         raise Problem('Nothing has been sent yet')
+    data['items'] = bundled(data['items'])
 
     def line(i):
         text = ' '.join(i['text'].split())[:90] if i['kind'] == 'text' else i['name']
@@ -613,6 +693,40 @@ def listen():
     except (FileNotFoundError, ValueError):
         seen = None
 
+    coming, lock = {}, threading.Lock()
+
+    def announce(item):
+        threading.Thread(target=show, args=(item,), daemon=True).start()
+
+    def collect(item):
+        """A bundle is announced once: when complete, or when nothing more comes."""
+        with lock:
+            members, timer = coming.get(item['group'], ([], None))
+            if timer:
+                timer.cancel()
+            members.append(item)
+            if len(members) >= item['of']:
+                coming.pop(item['group'], None)
+                return announce(bundle(members))
+            timer = threading.Timer(60, waited, (item['group'],))
+            timer.daemon = True
+            coming[item['group']] = members, timer
+            timer.start()
+        if PICTURE.match(item['mime']) and item['size'] < 15e6:
+            threading.Thread(target=prepare, args=(item,), daemon=True).start()
+
+    def waited(group):
+        with lock:
+            members, _ = coming.pop(group, ([], None))
+        if members:
+            announce(bundle(members) if len(members) > 1 else members[0])
+
+    def prepare(item):
+        try:
+            cached(item)
+        except (Problem, OSError):
+            pass  # it is fetched again when it is needed
+
     def arrived(item, me):
         nonlocal seen
         if seen is not None and item['seq'] <= seen:
@@ -622,7 +736,7 @@ def listen():
         part.write_text(str(seen))
         part.replace(seen_file)
         if item['device'] != me:
-            threading.Thread(target=show, args=(item,), daemon=True).start()
+            collect(item) if item.get('of') else announce(item)
 
     delay = 2
     while True:
@@ -637,8 +751,8 @@ def listen():
                 seen = data['items'][0]['seq'] if data['items'] else 0
                 seen_file.write_text(str(seen))
             others = [i for i in fresh if i['device'] != me]
-            if len(others) > 3:  # after a long time away, one summary
-                threading.Thread(target=notify, args=(f'{len(others)} things arrived', 'Open the recent transfers to see them'), daemon=True).start()
+            if len({i.get('group') or i['id'] for i in others}) > 3:  # after a long time away, one summary
+                threading.Thread(target=notify, args=(f'{len(bundled(others))} things arrived', 'Open the recent transfers to see them'), daemon=True).start()
                 seen = fresh[-1]['seq']
                 seen_file.write_text(str(seen))
             for item in fresh:
@@ -719,7 +833,7 @@ def main(args):
     elif command == 'last' and not rest:
         notify('Copied', last_text(), timeout=2000)
     else:
-        what = send_clipboard() if not args else send_shot() if args == ['shot'] else pick() if args == ['pick'] else send_clip(rest[0]) if command == 'clip' and len(rest) == 1 else (send_text(sys.stdin.read()), 'text')[1] if args == ['-'] else ', '.join(send_files(args))
+        what = send_clipboard() if not args else send_shot() if args == ['shot'] else pick() if args == ['pick'] else send_clip(rest[0]) if command == 'clip' and len(rest) == 1 else (send_text(sys.stdin.read()), 'text')[1] if args == ['-'] else names(send_files(args))
         if what is not None:
             notify('Sent', what, timeout=2000)
 
