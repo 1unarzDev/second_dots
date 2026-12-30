@@ -279,8 +279,22 @@ sys.exit(1 if 'kicad' in sys.argv else 0)
         before = target.read_text()
         apply()
         self.assertEqual(target.read_text(), before)
+        # The former default for audio gives way; another choice stays.
+        audio = config['apps']['audioSettings']
+        target.write_text(json.dumps({'apps': {'audioSettings': ['pavucontrol']}}))
+        self.assertEqual(apply()['apps']['audioSettings'], audio)
+        target.write_text(json.dumps({'apps': {'audioSettings': ['pwvucontrol']}}))
+        self.assertEqual(apply()['apps']['audioSettings'], ['pwvucontrol'])
         target.unlink()
         self.assertEqual(apply()['apps']['browser'], ['zen-browser'])
+
+        # The menu's audio page where the shell has it, pavucontrol elsewhere.
+        self.command('pavucontrol', 'print("pavucontrol")\n')
+        for shortcuts, expected in (('caelestia:menuAudio -> Audio', 'hl.dsp.global("caelestia:menuAudio")'),
+                                    ('caelestia:nexus -> Open nexus', 'pavucontrol')):
+            self.command('hyprctl', f'import sys\nprint({shortcuts!r} if sys.argv[1] == "globalshortcuts" else sys.argv[2])\n')
+            result = subprocess.run(audio, env=self.env, capture_output=True, text=True)
+            self.assertEqual(result.stdout.strip(), expected)
 
 
 if __name__ == '__main__':

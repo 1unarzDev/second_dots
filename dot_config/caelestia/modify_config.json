@@ -2,26 +2,29 @@
 {{- /* Default apps of Caelestia CLI 2. Its installer writes this file itself, with
 only some apps in it, and an app missing here falls back to Caelestia's own
 default (Firefox for the browser). So fill in the missing apps, and keep every
-choice already made on the device. */ -}}
+choice already made on the device. Audio settings are the menu's audio page
+(overlay space-menu; A again opens all of them), or pavucontrol without it. A
+plain pavucontrol was the default here before, so it is replaced. */ -}}
+{{- $audio := `hyprctl globalshortcuts | grep -q "^caelestia:menuAudio " && exec hyprctl dispatch 'hl.dsp.global("caelestia:menuAudio")'; exec pavucontrol` -}}
 {{- $apps := dict
       "terminal" (list "foot")
       "browser" (list "zen-browser")
       "editor" (list "code")
       "fileExplorer" (list "sh" "-c" "exec \"$HOME/.local/bin/file-manager\"")
-      "audioSettings" (list "pavucontrol") -}}
+      "audioSettings" (list "sh" "-c" $audio) -}}
 {{- $config := dict -}}
 {{- if .chezmoi.stdin | trim -}}
 {{-   $config = fromJson .chezmoi.stdin -}}
 {{- end -}}
 {{- $current := get $config "apps" | default dict -}}
-{{- $missing := false -}}
+{{- $changed := false -}}
 {{- range $name, $command := $apps -}}
-{{-   if not (hasKey $current $name) -}}
-{{-     $missing = true -}}
+{{-   if or (not (hasKey $current $name)) (and (eq $name "audioSettings") (eq (get $current $name | toJson) `["pavucontrol"]`)) -}}
+{{-     $changed = true -}}
 {{-     $_ := set $current $name $command -}}
 {{-   end -}}
 {{- end -}}
-{{- if $missing -}}
+{{- if $changed -}}
 {{-   $_ := set $config "apps" $current -}}
 {{ $config | toPrettyJson "    " }}
 {{- else -}}
