@@ -1,0 +1,3 @@
+# Keyboard movement in Nexus and the panels, also on the Displays page
+modules/nexus/pages/monitors/MonitorsPane.qml
+modules/nexus/pages/monitors/ConfirmBar.qml

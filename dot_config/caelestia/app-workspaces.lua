@@ -81,14 +81,26 @@ function M.move(name)
     end
 end
 
--- The shell opens another settings window on every call, so reuse an open one
-function M.settings()
+local function settings_window()
     for _, win in ipairs(hl.get_windows() or {}) do
         if win.initial_title:find("^Nexus") or win.title:find("^Nexus — ") then
-            return hl.dispatch(hl.dsp.focus({ window = win }))
+            return win
         end
     end
+end
+
+-- The shell opens another settings window on every call, so reuse an open one
+function M.settings()
+    local win = settings_window()
+    if win then return hl.dispatch(hl.dsp.focus({ window = win })) end
     hl.dispatch(hl.dsp.global("caelestia:nexus"))
+end
+
+-- Its Displays page (overlay nexus-keys), also in a window that is open already
+function M.displays()
+    local win = settings_window()
+    if win then hl.dispatch(hl.dsp.focus({ window = win })) end
+    hl.dispatch(hl.dsp.global("caelestia:nexusDisplays"))
 end
 
 function M.setup()
@@ -117,6 +129,7 @@ function M.setup()
     hl.bind("SUPER + W", hl.dsp.exec_cmd('pkill fuzzel || "$HOME/.local/bin/window-find"'),
         { description = "Find an open window" })
     hl.bind("SUPER + Comma", M.settings, { description = "Settings" })
+    hl.bind("SUPER + D", M.displays, { description = "Display settings" })
 
     hl.on("window.open", function(win)
         local ws = win and win.workspace and win.workspace.name or ""

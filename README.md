@@ -94,7 +94,10 @@ These are never committed. Copy them to each device:
 - Super+T/S/O/R: show or hide the Discord, Spotify, Obsidian and Todoist
   workspaces, starting the app once if needed. Add Ctrl to move the focused
   window in, or back out from inside (`app-workspaces.lua`).
-- Super+Tab: previous workspace; Super+W: find an open window; Super+,: settings.
+- Super+Tab: previous workspace; Super+W: find an open window; Super+,: settings;
+  Super+D: display settings. In settings and in panels opened with a key: arrows,
+  Tab or H/J/K/L move, Enter chooses, Space toggles, left/right change a slider,
+  Shift+arrows move a display or a list entry, Esc goes back.
 - Super+V: clipboard history; Super+X: phone transfers (Tab switches between the
   two). Super+Alt+X: send the clipboard at once; Super+Shift+X: send part of the
   screen; Super+Shift+V: copy the newest text from the phone; Yazi c p: send files. Set up once with `drop setup URL`.

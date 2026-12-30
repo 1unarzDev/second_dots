@@ -1,0 +1,880 @@
+--- a/components/ScreenState.qml
++++ b/components/ScreenState.qml
+@@ -11,6 +11,7 @@
+     property bool dashboard
+     property bool utilities
+     property bool sidebar
++    property string keyPanel // The drawer that a key opened, it has the keyboard
+ 
+     // Dashboard state
+     property int dashboardTab
+--- a/components/StateLayer.qml
++++ b/components/StateLayer.qml
+@@ -3,6 +3,7 @@
+ import Caelestia
+ import Caelestia.Config
+ import Caelestia.Scheme
++import qs.components.keynav
+ 
+ MouseArea {
+     id: root
+@@ -13,8 +14,13 @@
+     property bool manualHoverOverride
+     readonly property alias rect: base
+ 
++    property bool keyTarget: true
++    property bool keyCurrent // Where the keyboard enters a list or menu
++    property bool keyFilled
++    property real ringMargin
++
+     property bool shapeMorph
+-    property real stateOpacity: containsMouse || manualHoverOverride ? 0.08 : 0
++    property real stateOpacity: containsMouse && !KeyNav.hoverPaused || manualHoverOverride ? 0.08 : 0
+ 
+     property real pressX: width / 2
+     property real pressY: height / 2
+@@ -54,12 +60,23 @@
+         endRadiusAtPress = endRadius;
+     }
+ 
++    function keyActivate(): void {
++        press(width / 2, height / 2);
++        clicked(null);
++    }
++
+     anchors.fill: parent
+     enabled: !disabled
+     cursorShape: disabled ? undefined : Qt.PointingHandCursor
+     hoverEnabled: true
+ 
+-    onPressed: e => press(e.x, e.y)
++    Keys.onPressed: event => KeyNav.pressed(root, event)
++    onPositionChanged: e => KeyNav.pointerAt(mapToItem(null, e.x, e.y))
++
++    onPressed: e => {
++        KeyNav.clicked(root);
++        press(e.x, e.y);
++    }
+ 
+     onPressedChanged: {
+         if (!(pressed || manualPressOverride) && !rippleAnim.running && circle.opacity > 0)
+@@ -190,6 +207,21 @@
+         }
+     }
+ 
++    Loader {
++        anchors.fill: parent
++        anchors.margins: root.ringMargin
++        active: root.activeFocus && KeyNav.ring
++
++        // On an entry filled with a colour, the colour of its text
++        sourceComponent: FocusRing {
++            border.color: root.keyFilled ? base.color : Colours.palette.primary
++            topLeftRadius: base.topLeftRadius - root.ringMargin
++            topRightRadius: base.topRightRadius - root.ringMargin
++            bottomLeftRadius: base.bottomLeftRadius - root.ringMargin
++            bottomRightRadius: base.bottomRightRadius - root.ringMargin
++        }
++    }
++
+     Behavior on stateOpacity {
+         Anim {
+             type: Anim.DefaultEffects
+--- a/components/controls/ButtonBase.qml
++++ b/components/controls/ButtonBase.qml
+@@ -72,6 +72,7 @@
+ 
+         color: root.internalChecked ? root.activeOnColour : root.inactiveOnColour
+         disabled: root.disabled
++        ringMargin: -4
+         onClicked: {
+             if (root.isToggle)
+                 root.internalChecked = !root.internalChecked;
+--- a/components/controls/Menu.qml
++++ b/components/controls/Menu.qml
+@@ -8,6 +8,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.effects
++import qs.components.keynav
+ import qs.modules.drawers
+ 
+ MouseArea {
+@@ -45,6 +46,13 @@
+     hoverEnabled: expanded
+     cursorShape: expanded ? Qt.ArrowCursor : undefined
+     onClicked: expanded = false
++    onExpandedChanged: {
++        if (expanded)
++            KeyNav.open(root, attachTo, () => expanded = false);
++        else
++            KeyNav.close(root);
++    }
++    Component.onDestruction: KeyNav.close(root)
+ 
+     opacity: expanded ? 1 : 0
+     layer.enabled: opacity < 1
+@@ -151,6 +159,8 @@
+ 
+                             color: item.active ? Colours.palette.onTertiaryContainer : Colours.palette.onSurface
+                             disabled: !root.expanded
++                            keyCurrent: item.active
++                            keyFilled: item.active
+                             onClicked: {
+                                 root.itemSelected(item.modelData);
+                                 root.active = item.modelData;
+--- a/components/controls/SplitButton.qml
++++ b/components/controls/SplitButton.qml
+@@ -17,6 +17,7 @@
+     property int type: SplitButton.Filled
+     property bool disabled
+     property bool menuOnTop
++    property bool keyTarget: true
+     property string fallbackIcon
+     property string fallbackText
+     property real minLeftWidth
+@@ -54,6 +55,7 @@
+             bottomRightRadius: parent.bottomRightRadius
+             color: root.textColour
+             disabled: root.disabled
++            keyTarget: root.keyTarget
+             onClicked: root.active?.clicked()
+         }
+ 
+@@ -113,6 +115,7 @@
+             rect.bottomLeftRadius: parent.bottomLeftRadius
+             color: root.textColour
+             disabled: root.disabled
++            keyTarget: root.keyTarget
+             onClicked: root.expanded = !root.expanded
+         }
+ 
+--- a/components/controls/StyledSlider.qml
++++ b/components/controls/StyledSlider.qml
+@@ -7,6 +7,7 @@
+ import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.components
++import qs.components.keynav
+ 
+ Slider {
+     id: root
+@@ -225,6 +226,17 @@
+         }
+     }
+ 
++    KeyTarget {
++        adjustable: true
++        radius: root.radius + Tokens.padding.extraSmall
++        onAdjusted: direction => {
++            const step = root.stepSize > 0 ? root.stepSize / (root.to - root.from) : 0.05;
++            const at = root.visualPosition / step;
++            const next = direction > 0 ? Math.floor(at + 0.01) + 1 : Math.ceil(at - 0.01) - 1;
++            root.interaction(CUtils.clamp(next * step, 0, 1));
++        }
++    }
++
+     Behavior on filledWidth {
+         id: widthBehavior
+ 
+--- a/components/controls/StyledSpinBox.qml
++++ b/components/controls/StyledSpinBox.qml
+@@ -3,6 +3,7 @@
+ import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.components
++import qs.components.keynav
+ 
+ DoubleSpinBox {
+     id: root
+@@ -61,6 +62,7 @@
+     down.indicator: IconButton {
+         id: downButton
+ 
++        stateLayer.keyTarget: false
+         topRightRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+         bottomRightRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+ 
+@@ -95,6 +97,8 @@
+     up.indicator: IconButton {
+         id: upButton
+ 
++        stateLayer.keyTarget: false
++
+         anchors.right: parent.right
+ 
+         topLeftRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+@@ -128,6 +132,16 @@
+         }
+     }
+ 
++    KeyTarget {
++        adjustable: true
++        radius: Tokens.rounding.large
++        onAdjusted: direction => direction > 0 ? root.increase() : root.decrease()
++        onActivated: {
++            root.contentItem.forceActiveFocus();
++            root.contentItem.selectAll();
++        }
++    }
++
+     Timer {
+         id: timer
+ 
+--- a/components/controls/StyledSwitch.qml
++++ b/components/controls/StyledSwitch.qml
+@@ -4,12 +4,14 @@
+ import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.components
++import qs.components.keynav
+ 
+ Switch {
+     id: root
+ 
+     property int cLayer: 1
+     property bool disabled
++    property alias keyTarget: key.enabled
+ 
+     enabled: !disabled
+ 
+@@ -165,6 +167,13 @@
+         enabled: false
+     }
+ 
++    KeyTarget {
++        id: key
++
++        radius: Tokens.rounding.full
++        onActivated: root.click()
++    }
++
+     component PropAnim: PropertyAnimation {
+         duration: Tokens.anim.durations.expressiveFastSpatial
+         easing: Tokens.anim.expressiveFastSpatial
+--- a/components/controls/TextFieldBase.qml
++++ b/components/controls/TextFieldBase.qml
+@@ -3,6 +3,7 @@
+ import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.components
++import qs.components.keynav
+ 
+ TextField {
+     id: root
+@@ -24,6 +25,8 @@
+ 
+     cursorDelegate: Item {}
+ 
++    Keys.onPressed: event => KeyNav.fieldPressed(root, event)
++
+     Behavior on color {
+         CAnim {}
+     }
+--- a/daemons/Shortcuts.qml
++++ b/daemons/Shortcuts.qml
+@@ -4,6 +4,7 @@
+ import Caelestia.Config
+ import Caelestia.Scheme
+ import Caelestia.State
++import qs.components.keynav
+ import qs.components.misc
+ import qs.services
+ import qs.modules.nexus
+@@ -19,7 +20,18 @@
+         // qmllint enable unresolved-type
+         name: "nexus"
+         description: "Open nexus"
+-        onPressed: WindowFactory.create()
++        onPressed: {
++            KeyNav.ring = true;
++            WindowFactory.create();
++        }
++    }
++
++    // qmllint disable unresolved-type
++    CustomShortcut {
++        // qmllint enable unresolved-type
++        name: "nexusDisplays"
++        description: "Open nexus on its Displays page"
++        onPressed: WindowFactory.openPage("monitor")
+     }
+ 
+     // qmllint disable unresolved-type
+@@ -45,6 +57,7 @@
+                 return;
+             const screenState = ShellState.forActive();
+             screenState.dashboard = !screenState.dashboard;
++            screenState.keyPanel = screenState.dashboard ? "dashboard" : "";
+         }
+     }
+ 
+@@ -96,6 +109,7 @@
+             if (!screenState || !Config.forScreen(screenState.modelData.name).sidebar.enabled)
+                 return;
+             screenState.sidebar = !screenState.sidebar;
++            screenState.keyPanel = screenState.sidebar ? "sidebar" : "";
+         }
+     }
+ 
+@@ -109,6 +123,7 @@
+                 return;
+             const screenState = ShellState.forActive();
+             screenState.utilities = !screenState.utilities;
++            screenState.keyPanel = screenState.utilities ? "utilities" : "";
+         }
+     }
+ 
+--- a/modules/bar/popouts/Wrapper.qml
++++ b/modules/bar/popouts/Wrapper.qml
+@@ -45,6 +45,7 @@
+     }
+ 
+     function detach(mode: string): void {
++        focus = true; // Before Nexus is there, which takes it
+         setAnims(true);
+         if (mode === "winfo") {
+             detachedMode = mode;
+@@ -53,7 +54,6 @@
+             detachedMode = "any";
+         }
+         setAnims(false);
+-        focus = true;
+     }
+ 
+     function close(): void {
+--- a/modules/dashboard/Tabs.qml
++++ b/modules/dashboard/Tabs.qml
+@@ -150,6 +150,7 @@
+ 
+                 radius: Tokens.rounding.medium
+                 color: tab.current ? Colours.palette.primary : Colours.palette.onSurface
++                keyCurrent: tab.current
+                 onClicked: root.screenState.dashboardTab = tab.TabBar.index
+             }
+ 
+--- a/modules/drawers/ContentWindow.qml
++++ b/modules/drawers/ContentWindow.qml
+@@ -63,7 +63,7 @@
+     name: "drawers"
+     WlrLayershell.exclusionMode: ExclusionMode.Ignore
+     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (specialWs && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
+-    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
++    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.keyPanel ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+ 
+     mask: hasFullscreen ? emptyRegion : regions
+ 
+@@ -112,6 +112,8 @@
+             const conf = root.contentItem.Config;
+             if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled))
+                 return true;
++            if (s.keyPanel)
++                return true;
+             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
+                 return true;
+             if (panels.popouts.currentName.startsWith("traymenu") && (panels.popouts.current as StackView)?.depth > 1)
+--- a/modules/drawers/Panels.qml
++++ b/modules/drawers/Panels.qml
+@@ -2,6 +2,7 @@
+ import Quickshell
+ import Caelestia.Config
+ import qs.components
++import qs.components.keynav
+ import qs.modules.bar as Bar
+ import qs.modules.dashboard as Dashboard
+ import qs.modules.launcher as Launcher
+@@ -35,10 +36,49 @@
+     readonly property alias toasts: toasts
+     readonly property alias sidebar: sidebar
+ 
++    // Keyboard movement, only in a drawer that was opened with a key
++    readonly property string keyPanel: screenState.keyPanel
++    readonly property bool keyScope: keyPanel !== ""
++    readonly property bool keyPanelOpen: keyPanel === "popouts" ? popouts.hasCurrent : screenState[keyPanel] ?? false
++    property Item keyPlace
++
++    function keyBack(): void {
++        if (keyPanel === "popouts")
++            popouts.close();
++        else
++            screenState[keyPanel] = false;
++    }
++
++    onKeyPanelChanged: {
++        const panel = { dashboard, sidebar, utilities, popouts }[keyPanel];
++        if (!panel)
++            return;
++        KeyNav.ring = true;
++        KeyNav.start(root, panel);
++    }
++    onKeyPanelOpenChanged: if (!keyPanelOpen)
++        screenState.keyPanel = ""
++    Keys.onPressed: event => KeyNav.pressed(root, event)
++
+     anchors.fill: parent
+     anchors.margins: borderThickness
+     anchors.leftMargin: bar.implicitWidth
+ 
++    Connections {
++        // These have their own keys
++        function onLauncherChanged(): void {
++            if (root.screenState.launcher)
++                root.screenState.keyPanel = "";
++        }
++
++        function onSessionChanged(): void {
++            if (root.screenState.session)
++                root.screenState.keyPanel = "";
++        }
++
++        target: root.screenState
++    }
++
+     Item {
+         id: osdWrapper
+ 
+--- a/modules/nexus/NavPane.qml
++++ b/modules/nexus/NavPane.qml
+@@ -12,6 +12,9 @@
+     id: root
+ 
+     required property NexusState nState
++    readonly property bool keyGroup: true
++    property Item keyPlace
++    property var keyRect
+ 
+     spacing: Tokens.spacing.large
+ 
+--- a/modules/nexus/Nexus.qml
++++ b/modules/nexus/Nexus.qml
+@@ -6,6 +6,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
++import qs.components.keynav
+ import qs.modules.nexus
+ 
+ Item {
+@@ -18,8 +19,23 @@
+     }
+     property color blobColour: Colours.tPalette.surfaceContainerLow
+ 
++    property Item keyPlace
++
+     signal close
+ 
++    // Out of a subpage, to the list of pages, out of the window
++    function keyBack(): void {
++        if (nState.subPageIdxStack.length)
++            nState.closeSubPage();
++        else if (KeyNav.isInside(KeyNav.place, navPane))
++            close();
++        else
++            KeyNav.enter(navPane);
++    }
++
++    Keys.onPressed: event => KeyNav.pressed(root, event)
++    Component.onCompleted: KeyNav.start(root, navPane)
++
+     implicitWidth: Math.round(implicitHeight * Tokens.sizes.nexus.ratio)
+     implicitHeight: Math.round(nState.screen.height * Tokens.sizes.nexus.heightMult)
+ 
+@@ -31,6 +47,10 @@
+         onTapped: root.focus = true
+     }
+ 
++    HoverHandler {
++        onPointChanged: KeyNav.pointerAt(point.scenePosition)
++    }
++
+     BlobGroup {
+         id: blobGroup
+ 
+--- a/modules/nexus/Pages.qml
++++ b/modules/nexus/Pages.qml
+@@ -1,6 +1,7 @@
+ import QtQuick
+ import Caelestia.Config
+ import qs.components
++import qs.components.keynav
+ import qs.modules.nexus
+ 
+ Item {
+@@ -24,6 +25,7 @@
+         const attach = () => {
+             incubator.object.anchors.fill = container;
+             currentItem = incubator.object;
++            KeyNav.shown(currentItem, false);
+         };
+ 
+         if (incubator.status === Component.Ready)
+--- a/modules/nexus/WindowFactory.qml
++++ b/modules/nexus/WindowFactory.qml
+@@ -6,11 +6,26 @@
+ import Caelestia.I18n
+ import Caelestia.Scheme
+ import qs.components
++import qs.components.keynav
+ import qs.modules.nexus
+ 
+ Singleton {
+     id: root
+ 
++    property var last // The newest window, null when it is closed
++
++    // Open a page by its icon, in the open window if there is one
++    function openPage(icon: string): void {
++        const page = PageRegistry.pages.findIndex(p => p.icon === icon);
++        KeyNav.ring = KeyNav.following = true;
++        if (!last)
++            create(null, { page });
++        else if (last.nexus.nState.currentPageIdx !== page)
++            last.nexus.nState.currentPageIdx = page;
++        else
++            KeyNav.start(last.nexus, last.nexus.keyPlace);
++    }
++
+     function create(parent: Item, props: var): void {
+         nexusComp.createObject(parent ?? dummy, props);
+     }
+@@ -25,6 +40,11 @@
+         FloatingWindow {
+             id: win
+ 
++            property int page
++            readonly property alias nexus: nexus
++
++            Component.onCompleted: root.last = win
++
+             color: Colours.tPalette.surface
+             surfaceFormat.opaque: false
+ 
+@@ -50,6 +70,7 @@
+                 anchors.fill: parent
+                 nState.screen: win.screen
+                 nState.isWindow: true
++                nState.currentPageIdx: win.page
+                 onClose: win.destroy()
+             }
+ 
+--- a/modules/nexus/common/DialogRowButton.qml
++++ b/modules/nexus/common/DialogRowButton.qml
+@@ -9,6 +9,7 @@
+ import qs.components
+ import qs.components.controls
+ import qs.components.effects
++import qs.components.keynav
+ 
+ Item {
+     id: root
+@@ -38,6 +39,14 @@
+         dialogWrapper.y = pos.y;
+     }
+ 
++    onOpenChanged: {
++        if (open)
++            KeyNav.open(dialogContent, root, () => open = false);
++        else
++            KeyNav.close(dialogContent);
++    }
++    Component.onDestruction: KeyNav.close(dialogContent)
++
+     Layout.fillWidth: true
+     implicitHeight: openButton.implicitHeight
+     z: open || dialogTransition.running ? 2 : 0
+--- a/modules/nexus/common/DialogSelectButton.qml
++++ b/modules/nexus/common/DialogSelectButton.qml
+@@ -61,6 +61,8 @@
+                 StateLayer {
+                     id: stateLayer
+ 
++                    color: item.selected ? Colours.palette.onTertiaryContainer : Colours.palette.onSurface
++                    keyFilled: item.selected
+                     onClicked: root.selectedItem = root.keyFor(item.modelData)
+                 }
+ 
+--- a/modules/nexus/common/ListEditor.qml
++++ b/modules/nexus/common/ListEditor.qml
+@@ -102,6 +102,15 @@
+         property real topRadius: root?.first && DelegateModel.itemsIndex === 0 ? Tokens.rounding.extraLarge : Tokens.rounding.extraSmall
+         property real radiusLerpProg
+ 
++        // Shift + up and down
++        function keyShift(dx: int, dy: int): void {
++            const idx = DelegateModel.itemsIndex;
++            if (dy && idx + dy >= 0 && idx + dy < visualModel.items.count) {
++                visualModel.items.move(idx, idx + dy);
++                root.itemMoved(idx, idx + dy);
++            }
++        }
++
+         function lerpRadius(a: real, b: real): real {
+             return a + (b - a) * radiusLerpProg;
+         }
+--- a/modules/nexus/common/PageBase.qml
++++ b/modules/nexus/common/PageBase.qml
+@@ -17,6 +17,9 @@
+     property bool isSubPage
+     readonly property int cappedWidth: Math.min(Tokens.sizes.nexus.maxContentWidth, width)
+     readonly property alias flickable: flickable
++    readonly property bool keyGroup: true
++    property Item keyPlace
++    property var keyRect
+ 
+     default property Item contentChild
+ 
+--- a/modules/nexus/common/PopupRow.qml
++++ b/modules/nexus/common/PopupRow.qml
+@@ -5,6 +5,7 @@
+ import Caelestia.Config
+ import Caelestia.Scheme
+ import qs.components
++import qs.components.keynav
+ import qs.modules.drawers
+ import qs.modules.nexus.common
+ 
+@@ -103,6 +104,14 @@
+                 BlobPopup {
+                     id: popup
+ 
++                    onOpenChanged: {
++                        if (open)
++                            KeyNav.open(popup, root, () => open = false);
++                        else
++                            KeyNav.close(popup);
++                    }
++                    Component.onDestruction: KeyNav.close(popup)
++
+                     x: {
+                         CUtils.dependency(tWatcher.transform);
+                         return triggerArea.mapToItem(area.parent, 0, 0).x;
+--- a/modules/nexus/common/SelectRow.qml
++++ b/modules/nexus/common/SelectRow.qml
+@@ -4,6 +4,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
++import qs.components.keynav
+ import qs.modules.nexus.common
+ 
+ ConnectedRect {
+@@ -24,6 +25,12 @@
+     clip: false
+     z: splitButton.expanded ? 1 : 0
+ 
++    KeyTarget {
++        shape: root
++        ringMargin: 0
++        onActivated: splitButton.expanded = !splitButton.expanded
++    }
++
+     RowLayout {
+         id: rowLayout
+ 
+@@ -59,6 +66,7 @@
+             id: splitButton
+ 
+             type: SplitButton.Tonal
++            keyTarget: false // The row is
+             stateLayer.onClicked: splitButton.expanded = !splitButton.expanded
+             menu.onItemSelected: item => root.selected(item)
+         }
+--- a/modules/nexus/common/StackPage.qml
++++ b/modules/nexus/common/StackPage.qml
+@@ -2,6 +2,7 @@
+ import QtQuick.Controls
+ import Caelestia.Config
+ import qs.components
++import qs.components.keynav
+ import qs.modules.nexus
+ 
+ StackView {
+@@ -107,6 +108,7 @@
+     Connections {
+         function onSubPageOpened(idx: int): void {
+             root.openSubPage(idx, false);
++            KeyNav.shown(root.currentItem, true);
+         }
+ 
+         function onSubPageClosed(): void {
+@@ -115,6 +117,7 @@
+                 return;
+             }
+             root.pop();
++            KeyNav.shown(root.currentItem, true);
+         }
+ 
+         target: root.nState
+--- a/modules/nexus/common/ToggleRow.qml
++++ b/modules/nexus/common/ToggleRow.qml
+@@ -22,6 +22,7 @@
+     implicitWidth: implicitContentWidth + implicitIndicatorWidth + horizontalPadding * 2
+     implicitHeight: Math.max(implicitContentHeight, implicitIndicatorHeight) + verticalPadding * 2
+     cLayer: 2
++    keyTarget: false // The row is
+ 
+     indicator.anchors.verticalCenter: verticalCenter
+     indicator.anchors.right: right
+@@ -37,6 +38,7 @@
+ 
+             disabled: root.disabled
+             manualPressOverride: root.pressed
++            onClicked: root.click() // Only from the keyboard
+         }
+     }
+ 
+--- a/modules/nexus/navpane/NavLocations.qml
++++ b/modules/nexus/navpane/NavLocations.qml
+@@ -6,12 +6,14 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.containers
++import qs.components.keynav
+ import qs.modules.nexus
+ 
+ VerticalFadeFlickable {
+     id: root
+ 
+     required property NexusState nState
++    readonly property bool keyOneStop: true
+ 
+     topMargin: Tokens.padding.large
+     bottomMargin: Tokens.padding.large
+@@ -71,7 +73,16 @@
+                     bottomLeftRadius: parent.bottomLeftRadius
+                     bottomRightRadius: parent.bottomRightRadius
+ 
++                    keyCurrent: item.isCurrentPage
+                     onClicked: root.nState.currentPageIdx = item.index
++
++                    // Enter goes on into the page
++                    function keyActivate(): void {
++                        if (item.isCurrentPage)
++                            return KeyNav.move(1, 0);
++                        KeyNav.following = true;
++                        clicked(null);
++                    }
+                 }
+ 
+                 RowLayout {
+--- a/modules/nexus/pages/monitors/ConfirmBar.qml
++++ b/modules/nexus/pages/monitors/ConfirmBar.qml
+@@ -4,6 +4,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
++import qs.components.keynav
+ import qs.services
+ 
+ // Keep/Revert countdown for any applied display change (local overlay). Shown
+@@ -15,6 +16,10 @@
+     // Which button the keyboard is on, "" when it is not used here
+     property string choice
+ 
++    // The keyboard comes here by itself, on the safe answer
++    onVisibleChanged: if (visible)
++        KeyNav.take(revert.stateLayer)
++
+     visible: Monitors.confirming
+     spacing: Tokens.spacing.small
+ 
+@@ -33,6 +38,8 @@
+     }
+ 
+     TextButton {
++        id: revert
++
+         type: root.choice === "revert" ? TextButton.Filled : TextButton.Text
+         isRound: true
+         horizontalPadding: Tokens.padding.large
+--- a/modules/nexus/pages/monitors/MonitorsPane.qml
++++ b/modules/nexus/pages/monitors/MonitorsPane.qml
+@@ -6,6 +6,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
++import qs.components.keynav
+ import qs.services
+ import qs.modules.nexus.common
+ 
+@@ -304,6 +305,23 @@
+                         box: monitorBox
+                     }
+ 
++                    // Enter opens the display, Shift + arrows move it
++                    function keyShift(dx: int, dy: int): void {
++                        const step = 2.5 * arranger.snapDistance;
++                        const viewX = Math.max(0, Math.min(arranger.width - width, arranger.toViewX(pos.x) + dx * step));
++                        const viewY = Math.max(0, Math.min(arranger.height - height, arranger.toViewY(pos.y) + dy * step));
++                        arranger.moveTo(modelData.id, arranger.toLogicalX(viewX), arranger.toLogicalY(viewY));
++                    }
++
++                    KeyTarget {
++                        radius: Tokens.rounding.medium
++                        ringMargin: -4
++                        onActivated: {
++                            root.nState.selectedMonitor = monitorBox.mon;
++                            root.nState.openSubPage(1);
++                        }
++                    }
++
+                     MouseArea {
+                         id: dragArea
+ 
+@@ -408,6 +426,7 @@
+                 isRound: true
+                 horizontalPadding: Tokens.padding.large
+                 disabled: !arranger.applicable
++                stateLayer.keyCurrent: !disabled
+                 text: qsTr("Apply")
+                 onClicked: arranger.apply()
+             }
+--- a/modules/session/Content.qml
++++ b/modules/session/Content.qml
+@@ -103,10 +103,21 @@
+         font: Tokens.font.icon.builders.large.scale(1.3).build()
+         onClicked: exec()
+ 
+-        Keys.onEnterPressed: exec()
+-        Keys.onReturnPressed: exec()
++        Keys.onEnterPressed: event => event.isAutoRepeat || exec()
++        Keys.onReturnPressed: event => event.isAutoRepeat || exec()
++        Keys.onSpacePressed: event => event.isAutoRepeat || exec()
+         Keys.onEscapePressed: root.screenState.session = false
+         Keys.onPressed: event => {
++            if (!event.modifiers || event.key === Qt.Key_Backtab) {
++                const down = [Qt.Key_J, Qt.Key_Tab].includes(event.key) ? KeyNavigation.down : null;
++                const next = down ?? ([Qt.Key_K, Qt.Key_Backtab].includes(event.key) ? KeyNavigation.up : null);
++                if (next) {
++                    next.focus = true;
++                    event.accepted = true;
++                    return;
++                }
++            }
++
+             if (!Config.session.vimKeybinds)
+                 return;
+ 
+--- a/modules/utilities/RecordingDeleteModal.qml
++++ b/modules/utilities/RecordingDeleteModal.qml
+@@ -10,6 +10,7 @@
+ import qs.components
+ import qs.components.controls
+ import qs.components.effects
++import qs.components.keynav
+ 
+ Loader {
+     id: root
+@@ -28,7 +29,11 @@
+ 
+         property string path
+ 
+-        Component.onCompleted: path = root.props.recordingConfirmDelete
++        Component.onCompleted: {
++            path = root.props.recordingConfirmDelete;
++            KeyNav.open(deleteConfirmation, root, () => root.props.recordingConfirmDelete = "");
++        }
++        Component.onDestruction: KeyNav.close(deleteConfirmation)
+ 
+         hoverEnabled: true
+         onClicked: root.props.recordingConfirmDelete = ""
