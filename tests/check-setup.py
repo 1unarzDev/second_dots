@@ -256,6 +256,32 @@ sys.exit(1 if 'kicad' in sys.argv else 0)
         self.assertIn(['-S', '--needed', '--noconfirm', 'swappy'], calls)
         self.assertIn('failed to install: kicad', result.stderr)
 
+    def test_default_apps_fill_in_what_caelestia_left_out(self):
+        home = self.root / 'home'
+        target = home / '.config/caelestia/config.json'
+        target.parent.mkdir(parents=True)
+
+        def apply():
+            subprocess.run(['chezmoi', '--source', str(SOURCE), '--destination', str(home),
+                            '--persistent-state', str(self.root / 'state.db'), '--force',
+                            '--exclude=scripts,externals', 'apply', str(target)], check=True)
+            return json.loads(target.read_text())
+
+        # Caelestia's installer writes the file first, with only an editor in it.
+        target.write_text(json.dumps({'other': 1, 'apps': {'editor': ['nvim']}}))
+        config = apply()
+        self.assertEqual(config['other'], 1)
+        self.assertEqual(config['apps']['editor'], ['nvim'])
+        self.assertEqual(config['apps']['browser'], ['zen-browser'])
+        self.assertEqual(set(config['apps']), {'terminal', 'browser', 'editor', 'fileExplorer', 'audioSettings'})
+        # A complete file stays as it is, down to its layout.
+        target.write_text(json.dumps(config))
+        before = target.read_text()
+        apply()
+        self.assertEqual(target.read_text(), before)
+        target.unlink()
+        self.assertEqual(apply()['apps']['browser'], ['zen-browser'])
+
 
 if __name__ == '__main__':
     unittest.main()
