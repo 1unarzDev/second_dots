@@ -10,13 +10,13 @@ StyledRect {
     required property int index
     property bool current // The keyboard is here
     property bool open
+    property bool compact // Part of the narrow row below an open page
 
     readonly property color onColour: open ? Colours.palette.onSecondaryContainer : Colours.palette.onSurface
 
     signal hovered(at: point)
     signal clicked
 
-    implicitWidth: Math.max(80, label.implicitWidth + Tokens.padding.medium * 2)
     implicitHeight: column.implicitHeight + Tokens.padding.medium * 2
     radius: Tokens.rounding.large
     color: open ? Colours.palette.secondaryContainer : Qt.alpha(Colours.palette.onSurface, current ? 0.1 : 0)
@@ -47,8 +47,21 @@ StyledRect {
 
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.modelData.label
+            visible: opacity > 0
+            opacity: root.compact ? 0 : 1
+            height: root.compact ? 0 : implicitHeight
             color: root.open || root.current ? root.onColour : Colours.palette.onSurfaceVariant
             font: Tokens.font.body.small
+
+            Behavior on height {
+                Anim {}
+            }
+
+            Behavior on opacity {
+                Anim {
+                    type: Anim.DefaultEffects
+                }
+            }
         }
 
         StyledText {

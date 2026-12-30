@@ -26,6 +26,8 @@ Item {
     readonly property bool typing: popoutState.currentName === "wirelesspassword"
     readonly property var pageTile: SpaceMenu.tiles.find(t => t.id === page) ?? null
     property string page // Kept while closing
+    // Tiles and page share their edges: a wide row alone, a narrow one below a page
+    property real inner: page ? 460 : 880
     property int tile
     property var pointer: null // Where the mouse was when it last counted, in the window
     property bool keysLast // The keys moved the selection after the mouse did
@@ -40,7 +42,7 @@ Item {
         }[page];
         if (typing)
             return "Enter connects  ·  Esc back";
-        return [own, pageTile.full ? `${pageTile.letter}  ${pageTile.full}` : "", "Esc back"].filter(t => t).join("  ·  ");
+        return [own, pageTile.full ? `${pageTile.letter} again: ${pageTile.full}` : ""].filter(t => t).join("  ·  ") || "Esc back";
     }
 
     function sync(): void {
@@ -115,11 +117,17 @@ Item {
             walker.activate();
     }
 
-    implicitWidth: Math.max(tiles.implicitWidth, 420) + padding * 2
+    implicitWidth: inner + padding * 2
     implicitHeight: column.implicitHeight + padding + column.anchors.bottomMargin
     focus: true
 
     Component.onCompleted: sync()
+
+    Behavior on inner {
+        enabled: root.screenState.launcher
+
+        Anim {}
+    }
 
     Keys.onPressed: event => {
         if (typing) {
@@ -234,7 +242,7 @@ Item {
         StyledFlickable {
             id: flick
 
-            readonly property real room: root.maxHeight - tiles.implicitHeight - hintText.implicitHeight - root.padding * 4
+            readonly property real room: root.maxHeight - tiles.implicitHeight - hintText.implicitHeight - root.padding * 5
 
             width: parent.width
             height: Math.min(contentHeight, room)
@@ -246,8 +254,10 @@ Item {
             Loader {
                 id: view
 
-                anchors.horizontalCenter: parent.horizontalCenter
+                // Not the width on its way: the page would wrap differently for a moment
+                x: root.padding / 2
                 y: root.padding / 2
+                width: 460 - root.padding
                 sourceComponent: ({
                         wifi: wifiPage,
                         bluetooth: bluetoothPage,
@@ -276,28 +286,59 @@ Item {
             }
         }
 
-        StyledText {
-            id: hintText
-
+        // The hint and a line, which open and close with the page
+        Item {
             width: parent.width
-            visible: !!root.hint
-            text: root.hint
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            color: Colours.palette.onSurfaceVariant
-            font: Tokens.font.body.small
+            height: root.page ? footer.implicitHeight : 0
+            visible: height > 0
+            clip: true
+
+            Behavior on height {
+                enabled: root.screenState.launcher
+
+                Anim {}
+            }
+
+            Column {
+                id: footer
+
+                width: parent.width
+                spacing: Tokens.spacing.medium
+
+                StyledText {
+                    id: hintText
+
+                    width: parent.width
+                    text: root.hint
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    color: Colours.palette.onSurfaceVariant
+                    font: Tokens.font.body.small
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: Colours.palette.outlineVariant
+                    opacity: 0.6
+                }
+            }
         }
 
         Row {
             id: tiles
 
-            anchors.horizontalCenter: parent.horizontalCenter
+            readonly property int count: SpaceMenu.tiles.length
+
+            width: parent.width
             spacing: Tokens.spacing.extraSmall
 
             Repeater {
                 model: SpaceMenu.tiles
 
                 Tile {
+                    width: (tiles.width - tiles.spacing * (tiles.count - 1)) / tiles.count
+                    compact: !!root.page
                     current: !root.page && root.tile === index
                     open: root.page === modelData.id
                     onHovered: at => root.hover(index, at)
@@ -334,12 +375,12 @@ Item {
         id: wifiPage
 
         Item {
-            implicitWidth: root.typing ? password.implicitWidth : networks.width
             implicitHeight: root.typing ? password.implicitHeight : networks.implicitHeight
 
             Network {
                 id: networks
 
+                width: parent.width
                 visible: !root.typing
                 popouts: popoutState
             }
@@ -357,6 +398,7 @@ Item {
             Loader {
                 id: password
 
+                width: parent.width
                 active: root.typing
                 sourceComponent: WirelessPassword {
                     popouts: popoutState
@@ -386,7 +428,6 @@ Item {
         id: calendarPage
 
         Item {
-            implicitWidth: 340
             implicitHeight: calendar.implicitHeight
 
             Calendar {
@@ -400,7 +441,7 @@ Item {
     Component {
         id: powerPage
 
-        Battery {}
+        PowerPage {}
     }
 
     Component {

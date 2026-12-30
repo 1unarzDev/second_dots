@@ -38,11 +38,21 @@
  import qs.modules.share
  
  Item {
-@@ -25,12 +26,14 @@
+@@ -25,12 +26,24 @@
  
      property real offsetScale: shouldBeActive ? 0 : 1
      property bool share // Kept while closing
 +    property bool menu
++    property bool switching // From one view to another while open
++
++    readonly property Component view: menu ? menuContent : share ? shareContent : launcherContent
++    onViewChanged: {
++        if (!shouldBeActive || offsetScale > 0.9)
++            return;
++        switching = true;
++        switched.restart();
++        appear.restart();
++    }
  
      onShouldBeActiveChanged: {
          if (shouldBeActive)
@@ -53,7 +63,13 @@
          if (shouldBeActive)
              implicitHeight = Qt.binding(() => content.implicitHeight);
          else
-@@ -43,7 +46,7 @@
+@@ -38,12 +51,13 @@
+     }
+ 
+     visible: offsetScale < 1
++    clip: switching // The new view can be wider than the drawer still is
+     anchors.bottomMargin: (-implicitHeight - 5) * offsetScale
+     implicitHeight: content.implicitHeight
      implicitWidth: content.implicitWidth || 630 // Hard coded fallback for first open
      opacity: 1 - offsetScale
  
@@ -62,16 +78,47 @@
  
      Behavior on offsetScale {
          Anim {}
-@@ -57,7 +60,7 @@
+@@ -57,7 +71,38 @@
  
          active: root.shouldBeActive || root.visible
  
 -        sourceComponent: root.share ? shareContent : launcherContent
-+        sourceComponent: root.menu ? menuContent : root.share ? shareContent : launcherContent
++        sourceComponent: root.view
++    }
++
++    // The drawer glides to the size of the other view, which fades in. Within a
++    // view its content does the moving.
++    Behavior on implicitHeight {
++        enabled: root.switching
++
++        Anim {}
++    }
++
++    Behavior on implicitWidth {
++        enabled: root.switching
++
++        Anim {}
++    }
++
++    Anim {
++        id: appear
++
++        target: content
++        property: "opacity"
++        from: 0
++        to: 1
++        type: Anim.SlowEffects
++    }
++
++    Timer {
++        id: switched
++
++        interval: 600
++        onTriggered: root.switching = false
      }
  
      Component {
-@@ -69,6 +72,15 @@
+@@ -69,6 +114,15 @@
              maxHeight: root.maxHeight
          }
      }

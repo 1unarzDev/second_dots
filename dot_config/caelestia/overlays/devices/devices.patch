@@ -33,16 +33,147 @@
          }
 --- a/modules/bar/popouts/Bluetooth.qml
 +++ b/modules/bar/popouts/Bluetooth.qml
-@@ -107,6 +107,12 @@
-                 elide: Text.ElideRight
+@@ -9,6 +9,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
++import qs.services
+ import qs.utils
+ 
+ ColumnLayout {
+@@ -71,6 +72,7 @@
+             id: device
+ 
+             required property BluetoothDevice modelData
++            readonly property var batteryParts: DeviceBattery.parts(modelData)
+             readonly property bool loading: modelData.state === BluetoothDeviceState.Connecting || modelData.state === BluetoothDeviceState.Disconnecting
+ 
+             Layout.fillWidth: true
+@@ -99,16 +101,31 @@
+                 text: Icons.getBluetoothIcon(device.modelData.icon)
              }
  
-+            StyledText {
-+                visible: device.modelData.state === BluetoothDeviceState.Connected && device.modelData.batteryAvailable
-+                text: Strings.percentOne(device.modelData.battery)
-+                color: Colours.palette.onSurfaceVariant
+-            StyledText {
++            ColumnLayout {
+                 Layout.leftMargin: Tokens.spacing.extraSmall
+                 Layout.rightMargin: Tokens.spacing.extraSmall
+                 Layout.fillWidth: true
+-                text: device.modelData.name
+-                elide: Text.ElideRight
++                spacing: Tokens.spacing.extraSmall / 2
++
++                StyledText {
++                    Layout.fillWidth: true
++                    text: device.modelData.name
++                    elide: Text.ElideRight
++                }
++
++                BatteryParts {
++                    parts: device.batteryParts
++                }
 +            }
 +
++            StyledText {
++                visible: device.modelData.state === BluetoothDeviceState.Connected && device.modelData.batteryAvailable && !device.batteryParts.length
++                text: Strings.percentOne(device.modelData.battery)
++                color: Colours.palette.onSurfaceVariant
+             }
+ 
              MaterialIcon {
-                 visible: device.modelData.state === BluetoothDeviceState.Connected
+-                visible: device.modelData.state === BluetoothDeviceState.Connected
++                visible: device.modelData.state === BluetoothDeviceState.Connected && !device.batteryParts.length
                  text: device.modelData.batteryAvailable ? Icons.getBatteryIcon(device.modelData.battery) : "battery_alert"
+                 color: device.modelData.batteryAvailable && device.modelData.battery < 0.2 ? Colours.palette.error : Colours.palette.onSurfaceVariant
+             }
+--- a/modules/nexus/pages/BluetoothPage.qml
++++ b/modules/nexus/pages/BluetoothPage.qml
+@@ -9,6 +9,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
++import qs.services
+ import qs.utils
+ import qs.modules.nexus.common
+ 
+@@ -135,7 +136,7 @@
+                                     return Tr.trCtx("Saved", "bluetooth device state");
+                                 if (m.batteryAvailable)
+                                     // TRANSLATORS: %1 = battery level, already formatted as a percentage
+-                                    return Tr.trCtx("Connected • %1", "bluetooth device state with battery").arg(Strings.percentOne(m.battery));
++                                    return Tr.trCtx("Connected • %1", "bluetooth device state with battery").arg(DeviceBattery.summary(m));
+                                 return Tr.trCtx("Connected", "bluetooth device state");
+                             }
+                             color: Colours.palette.outline
+--- a/modules/nexus/pages/bluetooth/BtDeviceInfo.qml
++++ b/modules/nexus/pages/bluetooth/BtDeviceInfo.qml
+@@ -9,6 +9,7 @@
+ import Caelestia.Scheme
+ import qs.components
+ import qs.components.controls
++import qs.services
+ import qs.utils
+ import qs.modules.nexus.common
+ 
+@@ -24,7 +25,7 @@
+             return "";
+         if (connected && device.batteryAvailable)
+             // TRANSLATORS: %1 = battery level, already formatted as a percentage
+-            return Tr.trCtx("Connected • %1", "bluetooth device state with battery").arg(Strings.percentOne(device.battery));
++            return Tr.trCtx("Connected • %1", "bluetooth device state with battery").arg(DeviceBattery.summary(device));
+         if (connected)
+             return Tr.trCtx("Connected", "bluetooth device state");
+         return device.paired ? Tr.trCtx("Paired", "bluetooth device state") : Tr.trCtx("Not paired", "bluetooth device state");
+@@ -201,8 +202,44 @@
+                 anchors.margins: Tokens.padding.large
+                 spacing: Tokens.spacing.small
+ 
++                // Each part of AirPods; other devices have the one bar below
++                Repeater {
++                    model: DeviceBattery.parts(root.device)
++
++                    ColumnLayout {
++                        id: part
++
++                        required property var modelData
++
++                        Layout.fillWidth: true
++                        Layout.bottomMargin: Tokens.spacing.small
++                        spacing: Tokens.spacing.small
++                        opacity: modelData.now ? 1 : 0.5
++
++                        RowLayout {
++                            StyledText {
++                                Layout.fillWidth: true
++                                text: part.modelData.name
++                            }
++
++                            StyledText {
++                                text: `${part.modelData.level}%${part.modelData.charging ? "  ·  charging" : part.modelData.now ? "" : "  ·  last known"}`
++                                color: Colours.palette.outline
++                                font: Tokens.font.body.small
++                            }
++                        }
++
++                        StyledProgressBar {
++                            Layout.fillWidth: true
++                            implicitHeight: Tokens.padding.medium
++                            value: part.modelData.level / 100
++                        }
++                    }
++                }
++
+                 RowLayout {
+                     Layout.fillWidth: true
++                    visible: !DeviceBattery.parts(root.device).length
+                     spacing: Tokens.spacing.medium
+ 
+                     StyledText {
+@@ -219,7 +256,7 @@
+ 
+                 Loader {
+                     Layout.fillWidth: true
+-                    active: root.device?.batteryAvailable ?? false
++                    active: (root.device?.batteryAvailable ?? false) && !DeviceBattery.parts(root.device).length
+                     visible: active
+                     asynchronous: true
+ 

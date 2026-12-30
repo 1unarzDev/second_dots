@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Tells BlueZ the battery of connected AirPods and Beats, so that every program
-that shows Bluetooth batteries has it (airpods-battery.service).
+that shows Bluetooth batteries has it (airpods-battery.service). BlueZ takes one
+number, the emptier earphone; left, right and case go to a file for the shell.
 
 Apple's earphones report it only on a channel of their own (L2CAP PSM 0x1001).
 Other headsets and speakers report it to PipeWire, which passes it on itself.
 """
+import json
+import os
+from pathlib import Path
 import socket
 
 import dbus
@@ -19,14 +23,16 @@ REPORTS = bytes.fromhex('040004000f00ffffffff')
 BATTERY = bytes.fromhex('040004000400')
 PROPERTIES = 'org.freedesktop.DBus.Properties'
 PROVIDER = 'org.bluez.BatteryProvider1'
-EARS, GONE = (1, 2, 4), 4  # headphones, right, left; a status
+FILE = Path(os.environ['XDG_RUNTIME_DIR']) / 'airpods-battery.json'
+CASE = 8
+NAMES = {4: ('Left', 'L'), 2: ('Right', 'R'), CASE: ('Case', 'Case')}
+CHARGING, GONE = 1, 4
 
 
-def level(packet):
-    """The emptier earphone in percent, None when the packet does not say."""
+def levels(packet):
+    """{part: (percent, charging)} of the parts that answer now."""
     parts = [packet[n:n + 5] for n in range(7, 7 + 5 * packet[6], 5)]
-    levels = [p[2] for p in parts if len(p) == 5 and p[0] in EARS and p[3] != GONE and p[2] <= 100]
-    return min(levels, default=None)
+    return {p[0]: (p[2], p[3] == CHARGING) for p in parts if len(p) == 5 and p[3] != GONE and p[2] <= 100}
 
 
 class Battery(dbus.service.Object):
@@ -57,6 +63,10 @@ class Provider(dbus.service.Object):
     def __init__(self, bus):
         super().__init__(bus, ROOT)
         self.bus, self.links, self.batteries = bus, {}, {}
+        try:  # the case answers rarely, so its last level is worth keeping
+            self.parts = json.loads(FILE.read_text())
+        except (OSError, ValueError):
+            self.parts = {}
         bus.add_signal_receiver(self.changed, 'PropertiesChanged', PROPERTIES, 'org.bluez', path_keyword='path')
         bus.watch_name_owner('org.bluez', self.bluez)
 
@@ -130,13 +140,29 @@ class Provider(dbus.service.Object):
         if not packet:
             self.close(path, watched=False)
             return False
-        if packet.startswith(BATTERY) and len(packet) > 6 and (percent := level(packet)) is not None:
+        if packet.startswith(BATTERY) and len(packet) > 6:
+            self.report(path, levels(packet))
+        return True
+
+    def report(self, path, found):
+        address = path[-17:].replace('_', ':')
+        before = {p['name']: p for p in self.parts.get(address, [])}
+        parts = []
+        for part, (name, short) in NAMES.items():
+            if part in found:
+                parts.append({'name': name, 'short': short, 'level': found[part][0], 'charging': found[part][1], 'now': True})
+            elif name in before:
+                parts.append(before[name] | {'charging': False, 'now': False})
+        if parts and parts != self.parts.get(address):
+            self.parts[address] = parts
+            FILE.write_text(json.dumps(self.parts))
+        percent = min((level for part, (level, _) in found.items() if part != CASE), default=None)
+        if percent is not None:
             if path in self.batteries:
                 self.batteries[path].set(percent)
             else:
                 battery = self.batteries[path] = Battery(self.bus, path, percent)
                 self.InterfacesAdded(battery.where, {PROVIDER: battery.values})
-        return True
 
     def close(self, path, watched=True):
         link, watch = self.links.pop(path, (None, None))

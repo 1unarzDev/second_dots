@@ -173,10 +173,17 @@ Item {
         toFirst();
     }
 
-    onRowsChanged: Qt.callLater(() => {
-        if (!moved)
-            toFirst();
-    })
+    onRowsChanged: settle.restart()
+
+    Timer {
+        id: settle
+
+        interval: 0
+        onTriggered: {
+            if (!root.moved)
+                root.toFirst();
+        }
+    }
 
     Component.onCompleted: {
         syncTab();
