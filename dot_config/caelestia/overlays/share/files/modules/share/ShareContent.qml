@@ -91,7 +91,9 @@ Item {
 
     function move(by: int): void {
         moved = true;
+        wheelAnim.stop();
         list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + by));
+        list.positionViewAtIndex(list.currentIndex, ListView.Contain);
     }
 
     function close(): void {
@@ -256,9 +258,40 @@ Item {
                 values: root.rows
             }
 
-            preferredHighlightBegin: 0
-            preferredHighlightEnd: height
-            highlightRangeMode: ListView.ApplyRange
+            // Three rows for a notch of a mouse wheel; touchpads scroll as usual
+            WheelHandler {
+                property real to
+
+                acceptedDevices: PointerDevice.AllDevices // Qt calls a wheel a touchpad here
+                onWheel: event => {
+                    if (!event.angleDelta.y || event.angleDelta.y % 120) {
+                        event.accepted = false;
+                        return;
+                    }
+                    root.moved = true;
+                    const from = wheelAnim.running ? to : list.contentY;
+                    const end = list.originY + Math.max(0, list.contentHeight - list.height);
+                    to = Math.max(list.originY, Math.min(end, from - event.angleDelta.y / 120 * list.itemHeight * 3));
+                    wheelAnim.to = to;
+                    wheelAnim.restart();
+                }
+            }
+
+            NumberAnimation {
+                id: wheelAnim
+
+                target: list
+                property: "contentY"
+                duration: 140
+                easing.type: Easing.OutCubic
+            }
+
+            // Only the keys move the list; following the mouse would fight the wheel
+            onMovingChanged: {
+                if (moving)
+                    root.moved = true;
+            }
+
             highlightFollowsCurrentItem: false
             highlight: StyledRect {
                 radius: Tokens.rounding.large
@@ -285,6 +318,7 @@ Item {
 
             StyledScrollBar.vertical: StyledScrollBar {
                 flickable: list
+                onPressedChanged: root.moved = true
             }
 
             Behavior on height {

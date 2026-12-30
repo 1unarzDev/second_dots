@@ -93,7 +93,7 @@ def patiently(action, tries=5):
             time.sleep(min(2 ** n, 15))
 
 
-def notify(title, body='', icon='smartphone', actions=(), extra=(), timeout=None):
+def notify(title, body='', icon='drop', actions=(), extra=(), timeout=None):
     """Show a notification; with actions, wait for one and return its name."""
     # The body may contain anything, and notification servers read markup in it
     body = body.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
@@ -318,7 +318,7 @@ def act(item, action):
         subprocess.Popen(['xdg-open', str(cached(item))], start_new_session=True)
     elif action == 'save':
         path = download(item, downloads())
-        notify('Saved', str(path).replace(str(Path.home()), '~', 1), 'emblem-downloads')
+        notify('Saved', str(path).replace(str(Path.home()), '~', 1))
 
 
 def choices(item):
@@ -338,7 +338,7 @@ def show(item):
         if chosen:
             act(item, chosen)
     except (Problem, OSError, subprocess.SubprocessError) as problem:
-        notify('Drop', str(problem), 'dialog-error')
+        notify('Drop', str(problem))
 
 
 def data():
@@ -360,7 +360,7 @@ def act_on(number, action):
         raise Problem('That is no longer there')
     act(item, action)
     if action == 'copy':
-        notify('Copied', item['text'][:80] if item['kind'] == 'text' else item['name'], 'edit-copy', timeout=2000)
+        notify('Copied', item['text'][:80] if item['kind'] == 'text' else item['name'], timeout=2000)
 
 
 def last_text():
@@ -394,7 +394,7 @@ def choose():
     if picked is not None:
         act(item, options[picked][0])
         if options[picked][0] == 'copy':
-            notify('Copied', item['text'][:80] if item['kind'] == 'text' else item['name'], 'edit-copy', timeout=2000)
+            notify('Copied', item['text'][:80] if item['kind'] == 'text' else item['name'], timeout=2000)
 
 
 # ── Listening ───────────────────────────────────────────────
@@ -514,7 +514,7 @@ def listen():
                     arrived(message['item'], me)
         except Problem as problem:
             if not problem.retry:
-                notify('Drop stopped', str(problem), 'dialog-error')
+                notify('Drop stopped', str(problem))
                 raise
         except (OSError, ValueError, http.client.HTTPException):
             pass
@@ -582,11 +582,11 @@ def main(args):
         else:
             {'setup': setup, 'pair': pair}[command](rest[0])
     elif command == 'last' and not rest:
-        notify('Copied', last_text(), 'edit-copy', timeout=2000)
+        notify('Copied', last_text(), timeout=2000)
     else:
         what = send_clipboard() if not args else send_shot() if args == ['shot'] else pick() if args == ['pick'] else send_clip(rest[0]) if command == 'clip' and len(rest) == 1 else (send_text(sys.stdin.read()), 'text')[1] if args == ['-'] else ', '.join(send_files(args))
         if what is not None:
-            notify('Sent', what, 'document-send', timeout=2000)
+            notify('Sent', what, timeout=2000)
 
 
 if __name__ == '__main__':
@@ -595,7 +595,7 @@ if __name__ == '__main__':
     except Problem as problem:
         print(f'drop: {problem}', file=sys.stderr)
         if not sys.stderr.isatty() and sys.argv[1:2] != ['listen']:
-            notify('Not sent' if sys.argv[1:2] not in (['last'], ['list']) else 'Drop', str(problem), 'dialog-error')
+            notify('Not sent' if sys.argv[1:2] not in (['last'], ['list']) else 'Drop', str(problem))
         # drop.service does not restart on 2: trying again would not help
         sys.exit(2 if sys.argv[1:2] == ['listen'] else 1)
     except KeyboardInterrupt:

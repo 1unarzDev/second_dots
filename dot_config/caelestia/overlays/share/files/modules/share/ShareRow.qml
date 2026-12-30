@@ -26,6 +26,7 @@ Item {
 
     StateLayer {
         radius: Tokens.rounding.large
+        stateOpacity: 0 // The selection follows the mouse
         onClicked: root.activated(root.modelData)
         onPositionChanged: root.hovered(root.index)
     }
