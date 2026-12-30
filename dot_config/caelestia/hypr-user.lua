@@ -103,7 +103,13 @@ hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(drop .. "shot"))
 hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd(drop .. "last"))
 hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start drop.service")
+    hl.exec_cmd("systemctl --user start airpods-battery.service")
 end)
+
+-- The menu of the shell (overlay space-menu), and its audio page at once. The
+-- shell's own shortcuts: a letter typed right after must not go to the window.
+hl.bind("SUPER + Space", hl.dsp.global("caelestia:menu"), { description = "Menu" })
+hl.bind("SUPER + A", hl.dsp.global("caelestia:menuAudio"), { description = "Audio" })
 
 -- Optional per-host fallback rules in an unmanaged hypr-monitors.lua next to
 -- this file. Layouts kept from the Displays page override it.

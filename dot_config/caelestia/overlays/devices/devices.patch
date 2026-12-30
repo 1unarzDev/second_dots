@@ -1,0 +1,48 @@
+--- a/services/Brightness.qml
++++ b/services/Brightness.qml
+@@ -173,6 +173,12 @@
+         property real brightness
+         property real queuedBrightness: NaN
+ 
++        // A laptop with two graphics chips has a backlight for each, and only
++        // the one on the screen's own connector does anything (local overlay)
++        function backlight(command: string): list<string> {
++            return ["sh", "-c", `for b in /sys/class/backlight/*; do case $(readlink -f "$b/device") in *-"$1") d=$(basename "$b");; esac; done; b() { brightnessctl \${d:+-d "$d"} "$@"; }; ${command}`, "sh", modelData.name];
++        }
++
+         readonly property Process initProc: Process {
+             stdout: StdioCollector {
+                 onStreamFinished: {
+@@ -215,7 +221,7 @@
+             else if (isDdc)
+                 Quickshell.execDetached(["ddcutil", "-b", busNum, "setvcp", "10", rounded]);
+             else
+-                Quickshell.execDetached(["brightnessctl", "s", `${rounded}%`]);
++                Quickshell.execDetached(backlight(`b s ${rounded}%`));
+ 
+             if (isDdc)
+                 timer.restart();
+@@ -227,7 +233,7 @@
+             else if (isDdc)
+                 initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
+             else
+-                initProc.command = ["sh", "-c", "echo a b c $(brightnessctl g) $(brightnessctl m)"];
++                initProc.command = backlight("echo a b c $(b g) $(b m)");
+ 
+             initProc.running = true;
+         }
+--- a/modules/bar/popouts/Bluetooth.qml
++++ b/modules/bar/popouts/Bluetooth.qml
+@@ -107,6 +107,12 @@
+                 elide: Text.ElideRight
+             }
+ 
++            StyledText {
++                visible: device.modelData.state === BluetoothDeviceState.Connected && device.modelData.batteryAvailable
++                text: Strings.percentOne(device.modelData.battery)
++                color: Colours.palette.onSurfaceVariant
++            }
++
+             MaterialIcon {
+                 visible: device.modelData.state === BluetoothDeviceState.Connected
+                 text: device.modelData.batteryAvailable ? Icons.getBatteryIcon(device.modelData.battery) : "battery_alert"

@@ -1,0 +1,7 @@
+[Unit]
+Description=Battery of connected AirPods, for everything that shows Bluetooth batteries
+
+[Service]
+ExecStart=%h/.local/bin/airpods-battery
+Restart=on-failure
+RestartSec=30

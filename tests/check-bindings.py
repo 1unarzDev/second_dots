@@ -5,7 +5,7 @@ if not os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
  os.environ['HYPRLAND_INSTANCE_SIGNATURE']=instances[0]['instance']
 b=json.loads(subprocess.check_output(['hyprctl','binds','-j']))
 assert not subprocess.check_output(['hyprctl','configerrors'],text=True).strip()
-checks=[(64,'Escape'),(8,'a'),(9,'m'),(65,'m'),(9,'up'),(9,'down'),(8,'f'),(9,'f'),(65,'l'),(68,'left'),(68,'right'),(64,'left'),(64,'right'),(8,'Tab'),(9,'Tab'),(12,'Tab'),(13,'Tab'),(64,'p'),(9,'p'),(64,'mouse:272'),(64,'mouse:273'),(64,'t'),(64,'s'),(64,'o'),(68,'t'),(68,'s'),(68,'o'),(64,'tab'),(64,'w'),(64,'comma'),(65,'1'),(64,'x'),(65,'x'),(72,'x'),(65,'v')]
+checks=[(64,'Escape'),(8,'a'),(9,'m'),(65,'m'),(9,'up'),(9,'down'),(8,'f'),(9,'f'),(65,'l'),(68,'left'),(68,'right'),(64,'left'),(64,'right'),(8,'Tab'),(9,'Tab'),(12,'Tab'),(13,'Tab'),(64,'p'),(9,'p'),(64,'mouse:272'),(64,'mouse:273'),(64,'t'),(64,'s'),(64,'o'),(68,'t'),(68,'s'),(68,'o'),(64,'tab'),(64,'w'),(64,'comma'),(64,'space'),(64,'a'),(65,'1'),(64,'x'),(65,'x'),(72,'x'),(65,'v')]
 for mods,key in checks:
  matches=[x for x in b if x['modmask']==mods and x['key'].lower()==key.lower() and not x.get('release')]
  assert len(matches)==1,(mods,key,len(matches))

@@ -1,0 +1,3 @@
+# A third view inside the launcher's drawer, next to the share overlay's
+modules/share/ShareContent.qml
+modules/bar/popouts/PopoutState.qml
