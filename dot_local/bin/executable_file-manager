@@ -1,0 +1,18 @@
+#!/bin/sh
+# The file manager window (Super+F): CX Files in this folder or the one given.
+# `'` and a device's letter show another machine; c p sends files to the phone.
+# Yazi where cx cannot do this yet, and with --yazi.
+yazi=
+[ "$1" = --yazi ] && { yazi=1; shift; }
+dir=${1:-$HOME}
+# A build of our own until a cx release has `cx browse`; delete it then.
+for cx in "$HOME/.local/bin/cx" "$HOME/.local/lib/cx-files/cx"; do
+    [ -z "$yazi" ] && [ -x "$cx" ] && "$cx" browse --help >/dev/null 2>&1 && break
+    cx=
+done
+foot=$HOME/.config/xdg-desktop-portal-termfilechooser/foot-chooser.sh
+[ -x "$foot" ] || foot=foot
+if [ -n "$cx" ]; then
+    exec "$foot" --app-id=file-manager -T Files "$cx" browse "$dir"
+fi
+exec "$foot" --app-id=file-manager -T Files yazi "$dir"

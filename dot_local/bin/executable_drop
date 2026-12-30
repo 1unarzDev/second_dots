@@ -2,7 +2,8 @@
 """drop: send things to your phone and back.
 
   drop                 send the clipboard (text, picture or copied files)
-  drop FILE...         send files; `drop -` sends standard input as text
+  drop FILE...         send files, also NAME:/path from another computer;
+                       `drop -` sends standard input as text
   drop pick            choose files in Yazi and send them
   drop shot            select part of the screen and send it
   drop last            copy the newest text from another device
@@ -176,8 +177,31 @@ def _send_file(path, progress):
     return patiently(lambda: request('POST', f"items/{made['id']}/done", b''))
 
 
+ELSEWHERE = re.compile(r'([\w.-]+):(/.*)', re.S)
+
+
+def fetch(host, path, folder):
+    """A file or folder of another computer, copied here first (ssh knows it by name)."""
+    note = RUNNING / str(os.getpid())
+    RUNNING.mkdir(parents=True, exist_ok=True, mode=0o700)
+    note.write_text(json.dumps({'name': f'{Path(path).name} from {host}', 'done': 0, 'size': 0}))
+    try:
+        # scp reads the far path as a pattern
+        plain = re.sub(r'([\\*?\[\]])', r'\\\1', path)
+        got = subprocess.run(['scp', '-r', '-q', '-o', 'BatchMode=yes', '--', f'{host}:{plain}', folder], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    finally:
+        note.unlink(missing_ok=True)
+    if got.returncode:
+        raise Problem(f"{Path(path).name}: {(got.stderr.strip().splitlines() or ['could not be copied'])[-1]} ({host})")
+    return Path(folder) / Path(path).name
+
+
 def send_files(paths):
     def one(path):
+        there = ELSEWHERE.fullmatch(str(path))
+        if there and not os.path.exists(path):
+            with tempfile.TemporaryDirectory(dir='/var/tmp') as folder:
+                return one(fetch(there[1], there[2], folder))
         shown = 0
 
         def progress(done, size):

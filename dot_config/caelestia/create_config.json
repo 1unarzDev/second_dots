@@ -10,10 +10,9 @@
             "code"
         ],
         "fileExplorer": [
-            "foot",
-            "fish",
-            "-C",
-            "yazi"
+            "sh",
+            "-c",
+            "exec \"$HOME/.local/bin/file-manager\""
         ],
         "audioSettings": [
             "pavucontrol"

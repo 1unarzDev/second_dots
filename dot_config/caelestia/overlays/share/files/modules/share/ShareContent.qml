@@ -359,7 +359,7 @@ Item {
 
                 StyledText {
                     width: parent.width
-                    text: `Sending ${upload.modelData.name}  ·  ${Math.floor(upload.part * 100)}%`
+                    text: upload.modelData.size ? `Sending ${upload.modelData.name}  ·  ${Math.floor(upload.part * 100)}%` : `Fetching ${upload.modelData.name}`
                     color: Colours.palette.onSurfaceVariant
                     elide: Text.ElideMiddle
                 }

@@ -98,6 +98,8 @@ These are never committed. Copy them to each device:
 - Super+V: clipboard history; Super+X: phone transfers (Tab switches between the
   two). Super+Alt+X: send the clipboard at once; Super+Shift+X: send part of the
   screen; Super+Shift+V: copy the newest text from the phone; Yazi c p: send files. Set up once with `drop setup URL`.
+- Super+F: files, in CX where it has `cx browse` (`'` and a device's letter show
+  another machine), else in Yazi; `file-manager --yazi` always opens Yazi.
 - Yazi Ctrl+N: drag selected files; Yazi Ctrl+O: choose an opener.
 
 ## Networking (`lunarzInfra` / `warp`)
