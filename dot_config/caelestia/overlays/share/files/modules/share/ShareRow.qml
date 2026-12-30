@@ -17,7 +17,7 @@ Item {
     readonly property bool current: ListView.isCurrentItem
     readonly property bool picture: !!modelData.thumb || !!modelData.clipThumb
 
-    signal hovered(index: int)
+    signal hovered(index: int, at: point)
     signal activated(row: var)
     signal acted(row: var, action: string)
 
@@ -28,7 +28,7 @@ Item {
         radius: Tokens.rounding.large
         stateOpacity: 0 // The selection follows the mouse
         onClicked: root.activated(root.modelData)
-        onPositionChanged: root.hovered(root.index)
+        onPositionChanged: e => root.hovered(root.index, mapToItem(null, e.x, e.y))
     }
 
     Item {

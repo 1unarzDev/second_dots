@@ -19,15 +19,17 @@ Item {
     readonly property bool phone: tab === "phone"
     property string tab: "clipboard" // Kept while closing
     property bool moved // Until a row is chosen, the first one stays selected
+    property var pointer: null // Where the mouse was when it last counted, in the window
+    property bool keysLast // The keys moved the selection after the mouse did
 
     readonly property var selected: rows[list.currentIndex]
     readonly property string hint: {
-        const does = { copy: "copies", open: "opens", save: "saves to Downloads", send: "sends to the phone" };
+        const does = { copy: "copies", open: "opens", save: "saves", send: "sends to the phone" };
         if (!selected)
             return "";
         if (selected.run)
             return "Enter to choose";
-        return [["Enter", selected.enter], ["Shift+Enter", selected.shift]].filter(k => selected.actions.includes(k[1])).map(k => `${k[0]} ${does[k[1]]}`).join("  ·  ");
+        return [["Enter", selected.enter], ...(selected.clip ? [["Shift+Enter", selected.shift]] : [["Ctrl+C", "copy"], ["Ctrl+O", "open"], ["Ctrl+S", "save"]])].filter((k, i) => selected.actions.includes(k[1]) && (!i || k[1] !== selected.enter)).map(k => `${k[0]} ${does[k[1]]}`).join("  ·  ");
     }
 
     readonly property var rows: {
@@ -85,12 +87,28 @@ Item {
 
     function toFirst(): void {
         moved = false;
+        keysLast = true;
         list.currentIndex = 0;
         list.positionViewAtBeginning();
     }
 
+    // Rows also slide under a resting mouse; only a mouse that moves selects,
+    // and after the keys it has to move further than a nudged desk
+    function hover(index: int, at: point): void {
+        const way = pointer ? Math.hypot(at.x - pointer.x, at.y - pointer.y) : 0;
+        if (!pointer)
+            pointer = at;
+        if (way < (keysLast ? 12 : 1))
+            return;
+        pointer = at;
+        keysLast = false;
+        moved = true;
+        list.currentIndex = index;
+    }
+
     function move(by: int): void {
         moved = true;
+        keysLast = true;
         wheelAnim.stop();
         list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + by));
         list.positionViewAtIndex(list.currentIndex, ListView.Contain);
@@ -109,6 +127,11 @@ Item {
         } else {
             act(row, shift ? row.shift : row.enter);
         }
+    }
+
+    function activateAs(action: string): void {
+        if (selected)
+            act(selected, action);
     }
 
     function act(row: var, action: string): void {
@@ -163,6 +186,7 @@ Item {
             Share.open = root.screenState.launcher;
             root.syncTab();
             if (root.screenState.launcher) {
+                root.pointer = null;
                 root.toFirst();
                 search.forceActiveFocus();
             } else {
@@ -308,10 +332,7 @@ Item {
 
             delegate: ShareRow {
                 list: list
-                onHovered: index => {
-                    root.moved = true;
-                    list.currentIndex = index;
-                }
+                onHovered: (index, at) => root.hover(index, at)
                 onActivated: row => root.activate(row, false)
                 onActed: (row, action) => root.act(row, action)
             }
@@ -417,6 +438,20 @@ Item {
                     break;
                 case Qt.Key_PageDown:
                     root.move(6);
+                    break;
+                case Qt.Key_C:
+                    // Marked search text is what Ctrl+C means then
+                    if (!ctrl || shift || selectedText)
+                        return;
+                    if (!event.isAutoRepeat)
+                        root.activateAs("copy");
+                    break;
+                case Qt.Key_O:
+                case Qt.Key_S:
+                    if (!ctrl || shift)
+                        return;
+                    if (!event.isAutoRepeat)
+                        root.activateAs(event.key === Qt.Key_S ? "save" : "open");
                     break;
                 case Qt.Key_J:
                 case Qt.Key_N:

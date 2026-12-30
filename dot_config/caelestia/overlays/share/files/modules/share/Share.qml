@@ -33,7 +33,7 @@ Singleton {
     }
 
     function copyClip(id: string): void {
-        Quickshell.execDetached(["sh", "-c", "cliphist decode \"$1\" | wl-copy", "sh", id]);
+        Quickshell.execDetached([dropBin, "reclip", id]);
     }
 
     function removeClip(id: string): void {

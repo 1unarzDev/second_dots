@@ -13,7 +13,7 @@
   drop setup URL       connect this computer (asks for the setup key)
   drop listen          show arrivals as notifications (run by drop.service)
 
-For the shell's panel: drop data | sending | clip ID | act ID ACTION | forget ID
+For the shell's panel: drop data | sending | clip ID | reclip ID | act ID ACTION | forget ID
 """
 import base64
 import http.client
@@ -111,6 +111,96 @@ def notify(title, body='', icon='drop', actions=(), extra=(), timeout=None):
 
 def copy(data, mime=None):
     subprocess.run(['wl-copy', *(['--type', mime] if mime else [])], input=data, check=True)
+
+
+def copy_picture(path, mime):
+    """Copy a picture as it is and also as PNG, because many programs paste only that.
+
+    wl-copy can offer one type, so `drop offer` stays until something else is copied."""
+    if mime == 'image/png':
+        return copy(Path(path).read_bytes(), mime)
+    owner = subprocess.Popen([sys.executable, os.path.abspath(__file__), 'offer', path, mime], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    with owner.stdout as answer:
+        if answer.readline() != b'ok\n':
+            raise Problem('The picture could not be copied')
+
+
+def offer(path, mime):
+    """Own the clipboard over Wayland's ext-data-control until it is replaced."""
+    original = Path(path).read_bytes()
+    png = b''
+
+    def convert():
+        nonlocal png
+        png = subprocess.run(['magick', '-[0]', '-auto-orient', '-define', 'png:compression-level=2', 'png:-'], input=original, capture_output=True).stdout
+    converting = threading.Thread(target=convert)
+    converting.start()
+    display = os.environ.get('WAYLAND_DISPLAY') or 'wayland-0'
+    wire = socket.socket(socket.AF_UNIX)
+    wire.connect(os.path.join(os.environ['XDG_RUNTIME_DIR'], display))
+
+    def send(target, opcode, body=b''):
+        wire.sendall(struct.pack('=II', target, (8 + len(body)) << 16 | opcode) + body)
+
+    def words(*values):
+        return struct.pack(f'={len(values)}I', *values)
+
+    def string(value):
+        value = value.encode() + b'\0'
+        return words(len(value)) + value + b'\0' * (-len(value) % 4)
+
+    def events():
+        buffer, files = b'', []
+        while True:
+            data, more, _, _ = socket.recv_fds(wire, 65536, 16)
+            if not data:
+                return
+            buffer, files = buffer + data, files + more
+            while len(buffer) >= 8 and len(buffer) >= struct.unpack('=I', buffer[4:8])[0] >> 16:
+                target, head = struct.unpack('=II', buffer[:8])
+                body, buffer = buffer[8:head >> 16], buffer[head >> 16:]
+                yield target, head & 0xffff, body, files
+
+    def give(file, kind):
+        if kind == 'image/png':
+            converting.join()
+        data = png if kind == 'image/png' and png else original
+        with os.fdopen(file, 'wb') as out:
+            try:
+                out.write(data)
+            except OSError:
+                pass  # the reader had enough
+
+    registry, synced, seat, manager, source, device, synced2 = range(2, 9)
+    send(1, 1, words(registry))
+    send(1, 0, words(synced))
+    names = {}
+    for target, opcode, body, files in events():
+        if target == 1 and opcode == 0:
+            raise OSError('the desktop refused it')
+        if target == registry and opcode == 0:
+            name, length = struct.unpack('=II', body[:8])
+            names[body[8:7 + length].decode()] = name
+        elif target == synced:
+            if 'ext_data_control_manager_v1' not in names:
+                raise OSError('this desktop cannot do that')
+            for kind, number in (('wl_seat', seat), ('ext_data_control_manager_v1', manager)):
+                send(registry, 0, words(names[kind]) + string(kind) + words(1, number))
+            send(manager, 0, words(source))
+            # HEIC is left out: hardly anything pastes it, and the history shows it as text
+            for kind in (*([mime] if mime in ('image/jpeg', 'image/gif', 'image/webp') else []), 'image/png'):
+                send(source, 0, string(kind))
+            send(manager, 1, words(device, seat))
+            send(device, 0, words(source))
+            send(1, 0, words(synced2))
+        elif target == synced2:
+            print('ok', flush=True)
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        elif target == source and opcode == 0:
+            wanted = body[4:].split(b'\0')[0].decode()
+            threading.Thread(target=give, args=(files.pop(0), wanted)).start()
+        elif target == source and opcode == 1:
+            return
 
 
 # ── Sending ─────────────────────────────────────────────────
@@ -251,14 +341,31 @@ def send_clipboard():
     return send_picture(content, mimetypes.guess_extension(mime[0]) or '.png')
 
 
-def send_clip(number):
-    """An older clipboard entry, by its number in cliphist."""
+def old_clip(number):
+    """An older clipboard entry by its number in cliphist, and its ending if it is a picture."""
     data = subprocess.run(['cliphist', 'decode', number], capture_output=True).stdout
     if not data:
         raise Problem('That entry is no longer in the clipboard history')
     for start, suffix in ((b'\x89PNG', '.png'), (b'\xff\xd8\xff', '.jpg'), (b'GIF8', '.gif'), (b'RIFF', '.webp'), (b'BM', '.bmp')):
         if data.startswith(start) and b'\0' in data[:64]:
-            return send_picture(data, suffix)
+            return data, suffix
+    return data, ''
+
+
+def copy_clip(number):
+    data, suffix = old_clip(number)
+    if suffix in ('', '.png'):
+        return copy(data)
+    with tempfile.NamedTemporaryFile(suffix=suffix) as file:
+        file.write(data)
+        file.flush()
+        copy_picture(file.name, mimetypes.guess_type(file.name)[0])
+
+
+def send_clip(number):
+    data, suffix = old_clip(number)
+    if suffix:
+        return send_picture(data, suffix)
     text = data.decode(errors='replace')
     send_text(text)
     return ' '.join(text.split())[:80]
@@ -292,7 +399,8 @@ def send_shot():
 
 # ── Receiving ───────────────────────────────────────────────
 
-def download(item, folder):
+def download(item, folder, have=None):
+    """Put the file in a folder, from `have` if this computer already has it."""
     folder.mkdir(parents=True, exist_ok=True)
     name = re.sub(r'[/\x00-\x1f]', '_', item['name']).lstrip('.') or 'file'
     target, n = folder / name, 1
@@ -300,7 +408,7 @@ def download(item, folder):
         target, n = folder / f'{Path(name).stem} ({n}){Path(name).suffix}', n + 1
 
     def fetch():
-        conn, response = request('GET', f"items/{item['id']}/file", raw=True)
+        conn, response = (None, open(have, 'rb')) if have else request('GET', f"items/{item['id']}/file", raw=True)
         with tempfile.NamedTemporaryFile(dir=folder, prefix='.drop-', delete=False) as part:
             try:
                 shutil.copyfileobj(response, part, 1 << 20)
@@ -313,15 +421,18 @@ def download(item, folder):
                 os.unlink(part.name)
                 raise Problem(f'The download stopped ({error})', retry=True) from None
             finally:
-                conn.close()
+                (conn or response).close()
     patiently(fetch)
     return target
 
 
+def kept(item):
+    return [p for p in (CACHE / item['id']).glob('*') if not p.name.startswith('.drop-')]
+
+
 def cached(item):
-    path = CACHE / item['id']
-    found = [p for p in path.glob('*') if not p.name.startswith('.drop-')] if path.is_dir() else []
-    return found[0] if found else download(item, path)
+    found = kept(item)
+    return found[0] if found else download(item, CACHE / item['id'])
 
 
 def downloads():
@@ -337,11 +448,11 @@ def act(item, action):
             copy(item['text'].encode())
         return
     if action == 'copy':
-        copy(cached(item).read_bytes(), item['mime'])
+        copy_picture(cached(item), item['mime'])
     elif action in ('open', 'default'):
         subprocess.Popen(['xdg-open', str(cached(item))], start_new_session=True)
     elif action == 'save':
-        path = download(item, downloads())
+        path = download(item, downloads(), next(iter(kept(item)), None))
         notify('Saved', str(path).replace(str(Path.home()), '~', 1))
 
 
@@ -374,7 +485,7 @@ def data():
     for item in found['items']:
         item['actions'] = [name for name, _ in choices(item)]
         if item['kind'] == 'file' and PICTURE.match(item['mime']):
-            item['picture'] = next((str(p) for p in (CACHE / item['id']).glob('*') if not p.name.startswith('.drop-')), '')
+            item['picture'] = next(map(str, kept(item)), '')
     return found | {'sending': sending()}
 
 
@@ -592,7 +703,7 @@ def main(args):
     simple = {'devices': lambda: print('\n'.join(request('GET', 'devices', key=admin()))), 'list': choose, 'listen': listen}
     def tell(value):
         print(json.dumps(value))
-    panel = {('data', 0): lambda: tell(data()), ('sending', 0): lambda: tell(sending()), ('act', 2): lambda: act_on(*rest),
+    panel = {('data', 0): lambda: tell(data()), ('sending', 0): lambda: tell(sending()), ('act', 2): lambda: act_on(*rest), ('reclip', 1): lambda: copy_clip(rest[0]), ('offer', 2): lambda: offer(*rest),
              ('forget', 1): lambda: request('DELETE', 'items/' + urllib.parse.quote(rest[0]))}
     if (command, len(rest)) in panel:
         panel[command, len(rest)]()
@@ -616,10 +727,12 @@ def main(args):
 if __name__ == '__main__':
     try:
         main(sys.argv[1:])
-    except Problem as problem:
+    except (Problem, OSError, subprocess.SubprocessError) as problem:
         print(f'drop: {problem}', file=sys.stderr)
         if not sys.stderr.isatty() and sys.argv[1:2] != ['listen']:
-            notify('Not sent' if sys.argv[1:2] not in (['last'], ['list']) else 'Drop', str(problem))
+            doing = 'reclip' if sys.argv[1:2] == ['reclip'] else sys.argv[3] if sys.argv[1:2] == ['act'] and len(sys.argv) > 3 else ''
+            title = {'save': 'Not saved', 'copy': 'Not copied', 'reclip': 'Not copied', 'open': 'Not opened'}.get(doing)
+            notify(title or ('Drop' if sys.argv[1:2] in (['last'], ['list'], ['forget']) else 'Not sent'), str(problem))
         # drop.service does not restart on 2: trying again would not help
         sys.exit(2 if sys.argv[1:2] == ['listen'] else 1)
     except KeyboardInterrupt:
