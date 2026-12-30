@@ -4,14 +4,21 @@
 # Yazi where cx cannot do this yet, and with --yazi.
 yazi=
 [ "$1" = --yazi ] && { yazi=1; shift; }
+# --choose FILE: a floating window that writes what is chosen there, one path a line
+choose=
+[ "$1" = --choose ] && { choose=$2; shift 2; }
 dir=${1:-$HOME}
 # A build of our own until a cx release has `cx browse`; delete it then.
 for cx in "$HOME/.local/bin/cx" "$HOME/.local/lib/cx-files/cx"; do
-    [ -z "$yazi" ] && [ -x "$cx" ] && "$cx" browse --help >/dev/null 2>&1 && break
+    [ -z "$yazi" ] && [ -x "$cx" ] && "$cx" browse --help 2>/dev/null | grep -q -e --choose && break
     cx=
 done
 foot=$HOME/.config/xdg-desktop-portal-termfilechooser/foot-chooser.sh
 [ -x "$foot" ] || foot=foot
+if [ -n "$choose" ]; then
+    [ -n "$cx" ] && exec "$foot" --app-id=yazi-filechooser -T "Choose files" "$cx" browse --choose "$choose" "$dir"
+    exec "$foot" --app-id=yazi-filechooser -T "Choose files" yazi --chooser-file="$choose" "$dir"
+fi
 if [ -n "$cx" ]; then
     exec "$foot" --app-id=file-manager -T Files "$cx" browse "$dir"
 fi

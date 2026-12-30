@@ -4,7 +4,7 @@
   drop                 send the clipboard (text, picture or copied files)
   drop FILE...         send files, also NAME:/path from another computer;
                        `drop -` sends standard input as text
-  drop pick            choose files in Yazi and send them
+  drop pick            choose files in a window and send them
   drop shot            select part of the screen and send it
   drop last            copy the newest text from another device
   drop list            choose from recent transfers: copy, open or save
@@ -265,18 +265,18 @@ def send_clip(number):
 
 
 def pick():
-    """Yazi in the same window that other apps choose files with."""
+    """CX Files (any computer) or Yazi, in the window other apps choose files with."""
     memory = STATE / 'folder'
     start = memory.read_text() if memory.exists() else ''
-    window = CONFIG.parent / 'xdg-desktop-portal-termfilechooser/foot-chooser.sh'
     with tempfile.TemporaryDirectory() as folder:
         chosen = Path(folder) / 'chosen'
-        subprocess.run([*([window] if window.exists() else ['foot', '--app-id=yazi-filechooser']), 'yazi', f'--chooser-file={chosen}', start if Path(start or '-').is_dir() else str(Path.home())])
+        subprocess.run([Path.home() / '.local/bin/file-manager', '--choose', chosen, start if Path(start or '-').is_dir() else Path.home()])
         paths = chosen.read_text().splitlines() if chosen.exists() else []
     if not paths:
         return None
-    STATE.mkdir(parents=True, exist_ok=True)
-    memory.write_text(str(Path(paths[0]).parent))
+    if paths[0].startswith('/'):  # the next choice starts here again, not on another computer
+        STATE.mkdir(parents=True, exist_ok=True)
+        memory.write_text(str(Path(paths[0]).parent))
     return ', '.join(send_files(paths))
 
 
