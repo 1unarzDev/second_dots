@@ -87,8 +87,8 @@ class Overlay(unittest.TestCase):
             env = os.environ | {'LANG': lang, 'LC_ALL': lang, 'LC_COLLATE': lang}
             with unittest.mock.patch.dict(os.environ, env):
                 result = run(self.home, 'active_overlays | xargs -n1 basename')
-            self.assertEqual(result.stdout.split(), ['displays', 'pr2466'] if NEW else
-                             ['displays', 'keep-awake', 'pr1629', 'pr1629-local', 'pr2466'], lang)
+            self.assertEqual(result.stdout.split(), ['displays', 'pr2466', 'share'] if NEW else
+                             ['displays', 'keep-awake', 'pr1629', 'pr1629-local', 'pr2466', 'share'], lang)
 
     @unittest.skipIf(NEW, 'the pr1629 overlays are retired')
     def test_stamp_changes_with_files_tree(self):

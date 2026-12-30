@@ -3,6 +3,7 @@
 
   drop                 send the clipboard (text, picture or copied files)
   drop FILE...         send files; `drop -` sends standard input as text
+  drop pick            choose files in Yazi and send them
   drop shot            select part of the screen and send it
   drop last            copy the newest text from another device
   drop list            choose from recent transfers: copy, open or save
@@ -10,6 +11,8 @@
   drop unpair NAME     disconnect a device; `drop devices` lists them
   drop setup URL       connect this computer (asks for the setup key)
   drop listen          show arrivals as notifications (run by drop.service)
+
+For the shell's panel: drop data | sending | clip ID | act ID ACTION | forget ID
 """
 import base64
 import http.client
@@ -32,6 +35,7 @@ import urllib.parse
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'drop'
 CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'drop'
 STATE = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'drop'
+RUNNING = Path(os.environ.get('XDG_RUNTIME_DIR') or CACHE) / 'drop'
 LINK = re.compile(r'https?://\S+$', re.I)
 PICTURE = re.compile(r'image/(png|jpeg|gif|webp|avif|heic|heif)$')
 
@@ -122,11 +126,37 @@ def send_text(text):
 
 
 def send_file(path, progress=lambda done, size: None):
-    path = Path(path)
+    """Send one file; while it runs, RUNNING/<pid> says how far it is."""
+    note = RUNNING / str(os.getpid())
+
+    def report(done, size):
+        note.write_text(json.dumps({'name': Path(path).name, 'done': done, 'size': size}))
+        progress(done, size)
+    RUNNING.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        return _send_file(Path(path), report)
+    finally:
+        note.unlink(missing_ok=True)
+
+
+def sending():
+    found = []
+    for note in RUNNING.glob('*'):
+        try:
+            os.kill(int(note.name), 0)
+            found.append(json.loads(note.read_text()))
+        except ProcessLookupError:
+            note.unlink(missing_ok=True)
+        except (OSError, ValueError):
+            pass  # just finished, or being written
+    return found
+
+
+def _send_file(path, progress):
     if path.is_dir():
         with tempfile.TemporaryDirectory(dir='/var/tmp') as folder:
             packed = shutil.make_archive(str(Path(folder) / path.resolve().name), 'zip', path)
-            return send_file(packed, progress)
+            return _send_file(Path(packed), progress)
     try:
         size = path.stat().st_size
     except OSError as error:
@@ -136,10 +166,11 @@ def send_file(path, progress=lambda done, size: None):
     mime = mimetypes.guess_type(path.name)[0] or 'application/octet-stream'
     made = patiently(lambda: request('POST', 'items', {'name': path.name, 'mime': mime, 'size': size}))
     done = 0
+    progress(0, size)
     with path.open('rb') as file:
         for n in range(1, -(-size // made['part']) + 1):
             chunk = file.read(made['part'])
-            patiently(lambda: request('PUT', f"items/{made['id']}/parts/{n}", chunk), 8)
+            patiently(lambda: request('PUT', f"items/{made['id']}/parts/{n}", chunk), 40)
             done += len(chunk)
             progress(done, size)
     return patiently(lambda: request('POST', f"items/{made['id']}/done", b''))
@@ -194,6 +225,35 @@ def send_clipboard():
     if kind == 'files':
         return ', '.join(send_files(content))
     return send_picture(content, mimetypes.guess_extension(mime[0]) or '.png')
+
+
+def send_clip(number):
+    """An older clipboard entry, by its number in cliphist."""
+    data = subprocess.run(['cliphist', 'decode', number], capture_output=True).stdout
+    if not data:
+        raise Problem('That entry is no longer in the clipboard history')
+    for start, suffix in ((b'\x89PNG', '.png'), (b'\xff\xd8\xff', '.jpg'), (b'GIF8', '.gif'), (b'RIFF', '.webp'), (b'BM', '.bmp')):
+        if data.startswith(start) and b'\0' in data[:64]:
+            return send_picture(data, suffix)
+    text = data.decode(errors='replace')
+    send_text(text)
+    return ' '.join(text.split())[:80]
+
+
+def pick():
+    """Yazi in the same window that other apps choose files with."""
+    memory = STATE / 'folder'
+    start = memory.read_text() if memory.exists() else ''
+    window = CONFIG.parent / 'xdg-desktop-portal-termfilechooser/foot-chooser.sh'
+    with tempfile.TemporaryDirectory() as folder:
+        chosen = Path(folder) / 'chosen'
+        subprocess.run([*([window] if window.exists() else ['foot', '--app-id=yazi-filechooser']), 'yazi', f'--chooser-file={chosen}', start if Path(start or '-').is_dir() else str(Path.home())])
+        paths = chosen.read_text().splitlines() if chosen.exists() else []
+    if not paths:
+        return None
+    STATE.mkdir(parents=True, exist_ok=True)
+    memory.write_text(str(Path(paths[0]).parent))
+    return ', '.join(send_files(paths))
 
 
 def send_shot():
@@ -279,6 +339,28 @@ def show(item):
             act(item, chosen)
     except (Problem, OSError, subprocess.SubprocessError) as problem:
         notify('Drop', str(problem), 'dialog-error')
+
+
+def data():
+    """Everything the shell's panel shows, as JSON."""
+    try:
+        found = request('GET', 'items?limit=60')
+    except Problem as problem:
+        return {'error': str(problem), 'sending': sending()}
+    for item in found['items']:
+        item['actions'] = [name for name, _ in choices(item)]
+        if item['kind'] == 'file' and PICTURE.match(item['mime']):
+            item['picture'] = next((str(p) for p in (CACHE / item['id']).glob('*') if not p.name.startswith('.drop-')), '')
+    return found | {'sending': sending()}
+
+
+def act_on(number, action):
+    item = next((i for i in request('GET', 'items?limit=200')['items'] if i['id'] == number), None)
+    if not item:
+        raise Problem('That is no longer there')
+    act(item, action)
+    if action == 'copy':
+        notify('Copied', item['text'][:80] if item['kind'] == 'text' else item['name'], 'edit-copy', timeout=2000)
 
 
 def last_text():
@@ -484,7 +566,13 @@ def pair(name):
 def main(args):
     command, rest = (args[0], args[1:]) if args else ('', [])
     simple = {'devices': lambda: print('\n'.join(request('GET', 'devices', key=admin()))), 'list': choose, 'listen': listen}
-    if command in ('-h', '--help', 'help'):
+    def tell(value):
+        print(json.dumps(value))
+    panel = {('data', 0): lambda: tell(data()), ('sending', 0): lambda: tell(sending()), ('act', 2): lambda: act_on(*rest),
+             ('forget', 1): lambda: request('DELETE', 'items/' + urllib.parse.quote(rest[0]))}
+    if (command, len(rest)) in panel:
+        panel[command, len(rest)]()
+    elif command in ('-h', '--help', 'help'):
         print(__doc__.strip())
     elif command in simple and not rest:
         simple[command]()
@@ -496,7 +584,7 @@ def main(args):
     elif command == 'last' and not rest:
         notify('Copied', last_text(), 'edit-copy', timeout=2000)
     else:
-        what = send_clipboard() if not args else send_shot() if args == ['shot'] else (send_text(sys.stdin.read()), 'text')[1] if args == ['-'] else ', '.join(send_files(args))
+        what = send_clipboard() if not args else send_shot() if args == ['shot'] else pick() if args == ['pick'] else send_clip(rest[0]) if command == 'clip' and len(rest) == 1 else (send_text(sys.stdin.read()), 'text')[1] if args == ['-'] else ', '.join(send_files(args))
         if what is not None:
             notify('Sent', what, 'document-send', timeout=2000)
 

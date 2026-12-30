@@ -1,0 +1,4 @@
+# A second view inside the launcher's drawer
+modules/launcher/Wrapper.qml
+components/controls/SearchBar.qml
+services/InternalIpc.qml

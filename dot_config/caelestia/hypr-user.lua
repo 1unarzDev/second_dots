@@ -87,10 +87,20 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start caelestia-keep-awake.service")
 end)
 
--- Send to the phone and back. Does nothing on a computer that is not set up.
-for keys, action in pairs({ ["SUPER + X"] = "", ["SUPER + SHIFT + X"] = "shot", ["SUPER + ALT + X"] = "list", ["SUPER + SHIFT + V"] = "last" }) do
-    hl.bind(keys, hl.dsp.exec_cmd('"$HOME/.local/bin/drop" ' .. action))
+-- Clipboard history and phone transfers, in a panel of the shell. When the shell
+-- cannot show it (stopped, fullscreen, or updated past the overlay): fuzzel.
+local function share(tab, otherwise)
+    return hl.dsp.exec_cmd('test "$(qs -c caelestia ipc call share toggle ' .. tab .. ' 2>/dev/null)" = ok || pkill fuzzel || ' .. otherwise)
 end
+local drop = '"$HOME/.local/bin/drop" '
+hl.unbind(vars.kbClipboard)
+hl.unbind(vars.kbClipboardDel)
+hl.bind(vars.kbClipboard, share("clipboard", "caelestia clipboard pick"))
+hl.bind(vars.kbClipboardDel, share("clipboard", "caelestia clipboard delete"))
+hl.bind("SUPER + X", share("phone", drop .. "list"))
+hl.bind("SUPER + ALT + X", hl.dsp.exec_cmd(drop)) -- the clipboard, at once
+hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(drop .. "shot"))
+hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd(drop .. "last"))
 hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start drop.service")
 end)

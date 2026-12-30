@@ -1,0 +1,71 @@
+--- a/components/ScreenState.qml
++++ b/components/ScreenState.qml
+@@ -8,6 +8,7 @@
+     property bool osd
+     property bool session
+     property bool launcher
++    property string launcherView // "" = apps, else a tab of modules/share
+     property bool dashboard
+     property bool utilities
+     property bool sidebar
+--- a/modules/launcher/Wrapper.qml
++++ b/modules/launcher/Wrapper.qml
+@@ -5,6 +5,7 @@
+ import Caelestia.Config
+ import qs.components
+ import qs.modules.launcher.services
++import qs.modules.share
+ 
+ Item {
+     id: root
+@@ -23,9 +24,14 @@
+     }
+ 
+     property real offsetScale: shouldBeActive ? 0 : 1
++    property bool share // Kept while closing
+ 
+     onShouldBeActiveChanged: {
+         if (shouldBeActive)
++            share = Qt.binding(() => screenState.launcherView !== "");
++        else
++            share = share; // Same for the view
++        if (shouldBeActive)
+             implicitHeight = Qt.binding(() => content.implicitHeight);
+         else
+             implicitHeight = implicitHeight; // Break binding during close anim
+@@ -37,7 +43,7 @@
+     implicitWidth: content.implicitWidth || 630 // Hard coded fallback for first open
+     opacity: 1 - offsetScale
+ 
+-    Component.onCompleted: Qt.callLater(() => Apps) // Load apps on init
++    Component.onCompleted: Qt.callLater(() => [Apps, Share]) // Load apps on init
+ 
+     Behavior on offsetScale {
+         Anim {}
+@@ -51,10 +57,25 @@
+ 
+         active: root.shouldBeActive || root.visible
+ 
+-        sourceComponent: Content {
++        sourceComponent: root.share ? shareContent : launcherContent
++    }
++
++    Component {
++        id: launcherContent
++
++        Content {
+             screenState: root.screenState
+             panels: root.panels
+             maxHeight: root.maxHeight
+         }
+     }
++
++    Component {
++        id: shareContent
++
++        ShareContent {
++            screenState: root.screenState
++            maxHeight: root.maxHeight
++        }
++    }
+ }

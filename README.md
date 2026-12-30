@@ -95,9 +95,9 @@ These are never committed. Copy them to each device:
   workspaces, starting the app once if needed. Add Ctrl to move the focused
   window in, or back out from inside (`app-workspaces.lua`).
 - Super+Tab: previous workspace; Super+W: find an open window; Super+,: settings.
-- Super+X: send the clipboard to the phone; Super+Shift+X: send part of the
-  screen; Super+Alt+X: recent transfers; Super+Shift+V: copy the newest text
-  from the phone; Yazi c p: send files. Set up once with `drop setup URL`.
+- Super+V: clipboard history; Super+X: phone transfers (Tab switches between the
+  two). Super+Alt+X: send the clipboard at once; Super+Shift+X: send part of the
+  screen; Super+Shift+V: copy the newest text from the phone; Yazi c p: send files. Set up once with `drop setup URL`.
 - Yazi Ctrl+N: drag selected files; Yazi Ctrl+O: choose an opener.
 
 ## Networking (`lunarzInfra` / `warp`)
