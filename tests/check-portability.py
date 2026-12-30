@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parents[1]
 
 
-FEATURES = ('lunarzInfra', 'warp', 'personalApps', 'personalRepos', 'autologin')
+FEATURES = ('lunarzInfra', 'warp', 'personalApps', 'personalRepos', 'autologin', 'agentHarness')
 OWNER = {'githubUser': '1unarzDev', **{name: True for name in FEATURES}}
 STRANGER = {'githubUser': 'someone-else', **{name: False for name in FEATURES}}
 # Owner-specific identifiers that must never reach a stranger's machine.
@@ -52,7 +52,7 @@ class PortabilityTests(unittest.TestCase):
             self.assertNotIn(private, managed)
         self.assertIn('.config/caelestia/hypr-user.lua', managed)
         self.assertFalse([name for name in managed if '40-clone-repos' in name or '25-sddm' in name
-                          or 'warp-' in name or 'mesh-ssh' in name])
+                          or 'warp-' in name or 'mesh-ssh' in name or 'agent-harness' in name])
         for name in [
             '.chezmoiscripts/run_onchange_before_00-install-packages.sh.tmpl',
             '.chezmoiscripts/run_onchange_after_20-enable-services.sh.tmpl',
@@ -69,6 +69,11 @@ class PortabilityTests(unittest.TestCase):
         self.assertNotIn('cloudflare-warp-bin', packages)
         self.assertNotIn('warp-svc', render('.chezmoiscripts/run_onchange_after_20-enable-services.sh.tmpl', 'x', STRANGER))
         self.assertFalse(json.loads(render('dot_config/caelestia/shell.json.tmpl', 'x', STRANGER))['utilities']['vpn']['enabled'])
+
+    def test_agent_harness_is_opt_in_and_off_on_devices_set_up_before_the_flag(self):
+        self.assertIn('.chezmoiscripts/41-agent-harness.sh', chezmoi('managed', '--include', 'scripts', data=OWNER).split())
+        older = {key: value for key, value in OWNER.items() if key != 'agentHarness'}
+        self.assertNotIn('.chezmoiscripts/41-agent-harness.sh', chezmoi('managed', '--include', 'scripts', data=older).split())
 
     def test_monitor_layout_and_local_ssh_stay_host_local(self):
         managed = chezmoi('managed', data=OWNER).split()

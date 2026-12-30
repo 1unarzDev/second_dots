@@ -1,0 +1,5 @@
+# Agent toolkit (flag agentHarness): cloned to ~/<path>, then its bin/install-links
+# links it into ~/.claude. The link list lives in the toolkit, not here.
+harness:
+  url: "https://github.com/1unarzDev/harness.git"
+  path: "harness"
