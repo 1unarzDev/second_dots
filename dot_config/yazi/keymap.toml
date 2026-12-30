@@ -15,5 +15,5 @@ desc = "Choose an application"
 
 [[mgr.prepend_keymap]]
 on = [ "c", "p" ]
-run = 'shell --orphan -- drop %s'
+run = 'shell -- drop %s'
 desc = "Send selected files to the phone"
