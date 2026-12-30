@@ -405,13 +405,20 @@ def pick():
 
 
 def send_shot():
-    area = subprocess.run(['slurp'], capture_output=True, text=True)
-    if area.returncode:
-        return None  # cancelled
-    shot = subprocess.run(['grim', '-g', area.stdout.strip(), '-'], capture_output=True)
-    if shot.returncode:
-        raise Problem('The screenshot failed')
-    return send_picture(shot.stdout, '.png')
+    """Part of the screen, or a window, chosen with Caelestia's own screenshot tool."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / time.strftime('Screenshot %Y-%m-%d %H.%M.%S.png')
+        try:
+            taken = not subprocess.run(['caelestia', 'screenshot', 'region', '-q', '-s', path], capture_output=True).returncode
+        except FileNotFoundError:
+            taken = False
+        if not taken:  # the shell is not running; when cancelled there is just no file
+            area = subprocess.run(['slurp'], capture_output=True, text=True)
+            if area.returncode:
+                return None  # cancelled
+            if subprocess.run(['grim', '-g', area.stdout.strip(), path]).returncode:
+                raise Problem('The screenshot failed')
+        return send_file(path)['name'] if path.exists() else None
 
 
 # ── Receiving ───────────────────────────────────────────────

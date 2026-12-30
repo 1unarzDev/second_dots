@@ -62,7 +62,7 @@ Item {
         return [
             { key: "clipboard", icon: "send_to_mobile", main: true, title: "Send the clipboard", sub: now ? (now.image ? `Picture  ·  ${now.image}` : now.text) : "It is empty", run: [], actions: [] },
             { key: "pick", icon: "folder_open", main: true, title: "Choose files", sub: "Space marks, Enter sends  ·  ' and a letter for another computer", run: ["pick"], actions: [] },
-            { key: "shot", icon: "screenshot_region", main: true, title: "Send part of the screen", sub: "", run: ["shot"], actions: [] }
+            { key: "shot", icon: "screenshot_region", main: true, title: "Send part of the screen", sub: "Drag, or click a window", run: ["shot"], actions: [] }
         ];
     }
 
@@ -124,7 +124,10 @@ Item {
             return;
         if (row.run) {
             close();
-            Share.drop(row.run);
+            if (row.key === "shot")
+                Share.shot();
+            else
+                Share.drop(row.run);
         } else {
             act(row, shift ? row.shift : row.enter);
         }

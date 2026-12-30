@@ -32,6 +32,11 @@ Singleton {
             soon.restart();
     }
 
+    // The screen freezes at once, so the panel has to be gone by then
+    function shot(): void {
+        Quickshell.execDetached(["sh", "-c", "sleep 0.6; exec \"$1\" shot", "sh", dropBin]);
+    }
+
     function copyClip(id: string): void {
         Quickshell.execDetached([dropBin, "reclip", id]);
     }
