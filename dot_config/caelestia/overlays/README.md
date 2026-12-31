@@ -9,6 +9,7 @@ pacman-installed shell plus these directories, in name order, and points
 | `displays` | Shell 2.7 on: the Displays page, ported from `pr1629` and `pr1629-local`, with its undo held by Hyprland. | When #1629 is released (`marker`) |
 | `devices` | The laptop's own backlight when there are two graphics chips; battery percentage in the Bluetooth popout (AirPods: `airpods-battery.service`). | When upstream has its own |
 | `nexus-keys` | Shell 2.7 on, on top of `displays`: Nexus, the dashboard, sidebar, utilities and bar popouts can be used from the keyboard. How it works: the comment in `files/components/keynav/KeyNav.qml`. | When upstream has its own |
+| `pr1567` | Shell 2.7 on: upstream PR #1567, the lock screen fits a vertical monitor. Ported to the colour names of 2.7. | Delete it when the shell reports it as skipped: then it is released |
 | `pr2466` | Shell 2.7 on: upstream PR #2466, stops a crash at startup when icons load twice at once. | Delete it when the shell reports it as skipped: then it is released |
 | `space-menu` | Shell 2.7 on: the Super+Space menu (Super+A: its audio page), a third view of the launcher drawer. Needs `share`, and applies after it: its name has to sort behind. | |
 | `keep-awake` | Keep Awake turns the idle timers off directly instead of relying on Hyprland (backport of upstream #2345). | With shell 2.6.0, when `marker` appears |

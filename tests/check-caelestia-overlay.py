@@ -17,7 +17,7 @@ STOCK = Path('/etc/xdg/quickshell/caelestia')
 # Shell 2.7 has this file: `displays` and `pr2466` need it, and the pr1629
 # overlays that `displays` replaces retire with it
 NEW = (STOCK / 'services/InternalIpc.qml').exists()
-WAITING = ['displays', 'nexus-keys', 'pr2466']  # skipped on an older shell
+WAITING = ['displays', 'nexus-keys', 'pr1567', 'pr2466']  # skipped on an older shell
 
 
 def run(home, fn):
@@ -89,8 +89,8 @@ class Overlay(unittest.TestCase):
             env = os.environ | {'LANG': lang, 'LC_ALL': lang, 'LC_COLLATE': lang}
             with unittest.mock.patch.dict(os.environ, env):
                 result = run(self.home, 'active_overlays | xargs -n1 basename')
-            self.assertEqual(result.stdout.split(), ['devices', 'displays', 'nexus-keys', 'pr2466', 'share', 'space-menu'] if NEW else
-                             ['devices', 'displays', 'keep-awake', 'nexus-keys', 'pr1629', 'pr1629-local', 'pr2466', 'share', 'space-menu'], lang)
+            self.assertEqual(result.stdout.split(), ['devices', 'displays', 'nexus-keys', 'pr1567', 'pr2466', 'share', 'space-menu'] if NEW else
+                             ['devices', 'displays', 'keep-awake', 'nexus-keys', 'pr1567', 'pr1629', 'pr1629-local', 'pr2466', 'share', 'space-menu'], lang)
 
     @unittest.skipIf(NEW, 'the pr1629 overlays are retired')
     def test_stamp_changes_with_files_tree(self):

@@ -64,18 +64,24 @@ def shell_pid(env):
         return None
 
 
-def main():
-    runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}'))
+def find_compositor():
     r = call(['hyprctl', 'instances', '-j'])
     if r is None or r.returncode:
-        return
-    instances = json.loads(r.stdout)
-    signature = os.environ.get('HYPRLAND_INSTANCE_SIGNATURE')
-    compositor = next((i for i in instances if i['instance'] == signature), None)
-    if compositor is None and instances:
-        compositor = instances[0]
-    if compositor is None:
-        return
+        return None
+    try:
+        instances = json.loads(r.stdout)
+        signature = os.environ.get('HYPRLAND_INSTANCE_SIGNATURE')
+        return next((i for i in instances if i['instance'] == signature), instances[0] if instances else None)
+    except (ValueError, KeyError, TypeError):  # plain text while there is none
+        return None
+
+
+def main():
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}'))
+    # At boot this can start before Hyprland. Wait here: ending instead would use
+    # up systemd's restart limit and leave Keep Awake off for the whole session.
+    while (compositor := find_compositor()) is None:
+        time.sleep(POLL_SECONDS)
     env = os.environ | {'HYPRLAND_INSTANCE_SIGNATURE': compositor['instance'],
                         'WAYLAND_DISPLAY': compositor['wl_socket'],
                         'XDG_RUNTIME_DIR': str(runtime)}

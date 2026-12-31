@@ -1,0 +1,300 @@
+diff -ruN a/modules/lock/Center.qml b/modules/lock/Center.qml
+--- a/modules/lock/Center.qml	2026-12-30 22:15:55.419451171 -0600
++++ b/modules/lock/Center.qml	2026-12-30 22:14:23.870119636 -0600
+@@ -10,23 +10,62 @@
+     id: root
+ 
+     required property var lock
+-    readonly property real centerScale: Math.min(1, (lock.screen?.height ?? 1440) / 1440)
++    // Named for what it is rather than which screen axis it happens to be:
++    // the monitor's short edge, which is height in landscape and width when
++    // rotated. Same formula either way, fed the axis that's actually
++    // constrained.
++    required property real lockHeight
++    property bool isPortrait: false
++
++    readonly property real centerScale: Math.min(1, (root.lockHeight || 1440) / 1440)
+     readonly property int centerWidth: Tokens.sizes.lock.centerWidth * centerScale
+ 
+-    Layout.preferredWidth: centerWidth
+-    Layout.fillWidth: false
++    Layout.preferredWidth: isPortrait ? -1 : centerWidth
++    Layout.fillWidth: isPortrait
+     Layout.fillHeight: true
+ 
+     spacing: Tokens.spacing.largeIncreased
+ 
++    // Portrait pairs the profile picture with the clock on one line: there's
++    // width to spare and far less height, since the modules that sit beside
++    // this in landscape are stacked above and below it here.
++    RowLayout {
++        Layout.alignment: Qt.AlignHCenter
++        Layout.topMargin: Tokens.padding.large
++        visible: root.isPortrait
++        spacing: Tokens.spacing.extraExtraLarge
++
++        ProfilePic {
++            Layout.alignment: Qt.AlignVCenter
++            centerWidth: root.centerWidth
++        }
++
++        ColumnLayout {
++            Layout.alignment: Qt.AlignVCenter
++            spacing: Tokens.spacing.small
++
++            Clock {
++                centerScale: root.centerScale
++            }
++
++            StyledText {
++                text: Time.format("dddd • d MMM").toUpperCase()
++                color: Colours.palette.onSurface
++                font: Tokens.font.title.builders.medium.weight(Font.DemiBold).build()
++            }
++        }
++    }
++
+     Clock {
+         Layout.alignment: Qt.AlignHCenter
+         Layout.topMargin: Tokens.padding.large
++        visible: !root.isPortrait
+         centerScale: root.centerScale
+     }
+ 
+     StyledText {
+         Layout.alignment: Qt.AlignHCenter
++        visible: !root.isPortrait
+ 
+         text: Time.format("dddd • d MMM").toUpperCase()
+         color: Colours.palette.onSurface
+@@ -37,11 +76,13 @@
+         Layout.alignment: Qt.AlignHCenter
+         Layout.topMargin: Tokens.spacing.extraExtraLarge * root.centerScale
+         Layout.bottomMargin: Tokens.spacing.extraLarge * root.centerScale
++        visible: !root.isPortrait
+         centerWidth: root.centerWidth
+     }
+ 
+     PasswordInput {
+         Layout.alignment: Qt.AlignHCenter
++        Layout.topMargin: root.isPortrait ? Tokens.spacing.large : 0
+         centerScale: Math.max(0.8, root.centerScale)
+         centerWidth: root.centerWidth
+         lock: root.lock
+diff -ruN a/modules/lock/Content.qml b/modules/lock/Content.qml
+--- a/modules/lock/Content.qml	2026-12-30 22:15:55.419464524 -0600
++++ b/modules/lock/Content.qml	2026-12-30 22:14:00.688735017 -0600
+@@ -8,6 +8,7 @@
+     id: root
+ 
+     required property var lock
++    required property real lockHeight
+ 
+     spacing: Tokens.spacing.largeIncreased * 2
+ 
+@@ -34,6 +35,7 @@
+ 
+     Center {
+         lock: root.lock
++        lockHeight: root.lockHeight
+     }
+ 
+     ColumnLayout {
+diff -ruN a/modules/lock/Fetch.qml b/modules/lock/Fetch.qml
+--- a/modules/lock/Fetch.qml	2026-12-30 22:15:55.419476076 -0600
++++ b/modules/lock/Fetch.qml	2026-12-30 22:14:00.688756184 -0600
+@@ -77,6 +77,9 @@
+                 id: iconLoader
+ 
+                 Layout.fillHeight: true
++                // Capped so the logo can't crowd out the text when Fetch is
++                // given an unusually wide box.
++                Layout.maximumWidth: root.width * 0.32
+                 active: root.width > Tokens.sizes.lock.largeLogoWidth
+ 
+                 sourceComponent: SysInfo.isDefaultLogo ? caelestiaLogo : distroIcon
+diff -ruN a/modules/lock/LockSurface.qml b/modules/lock/LockSurface.qml
+--- a/modules/lock/LockSurface.qml	2026-12-30 22:15:55.419498456 -0600
++++ b/modules/lock/LockSurface.qml	2026-12-30 22:14:00.688778983 -0600
+@@ -13,6 +13,12 @@
+     id: root
+ 
+     required property WlSessionLock lock
++    // The card is sized against the monitor's short edge. That happens to be
++    // screen.height on a landscape monitor, which is why it was written that
++    // way, but on a rotated one it's the long edge - so the card came out
++    // taller than the screen and spilled off it.
++    readonly property bool isPortrait: (screen?.width ?? 0) < (screen?.height ?? 0)
++    readonly property real shortEdge: Math.min(screen?.width ?? 0, screen?.height ?? 0)
+     required property Pam pam
+ 
+     readonly property alias unlocking: unlockAnim.running
+@@ -145,12 +151,12 @@
+                 Anim {
+                     target: lockContent
+                     property: "implicitWidth"
+-                    to: (root.screen?.height ?? 0) * lockContent.Tokens.sizes.lock.heightMult * lockContent.Tokens.sizes.lock.ratio
++                    to: root.isPortrait ? lockContent.cardShort : lockContent.cardLong
+                 }
+                 Anim {
+                     target: lockContent
+                     property: "implicitHeight"
+-                    to: (root.screen?.height ?? 0) * lockContent.Tokens.sizes.lock.heightMult
++                    to: root.isPortrait ? lockContent.cardLong : lockContent.cardShort
+                 }
+             }
+         }
+@@ -197,6 +203,9 @@
+     Item {
+         id: lockContent
+ 
++        readonly property real cardLong: root.shortEdge * Tokens.sizes.lock.heightMult * Tokens.sizes.lock.ratio
++        readonly property real cardShort: root.shortEdge * Tokens.sizes.lock.heightMult
++
+         readonly property int size: lockIcon.implicitHeight + Tokens.padding.large * 4
+         readonly property int radius: size / 4 * Tokens.rounding.scale
+ 
+@@ -233,16 +242,37 @@
+             rotation: 180
+         }
+ 
+-        Content {
++        Loader {
+             id: content
+ 
+             anchors.centerIn: parent
+-            width: (root.screen?.height ?? 0) * Tokens.sizes.lock.heightMult * Tokens.sizes.lock.ratio - Tokens.padding.extraLargeIncreased
+-            height: (root.screen?.height ?? 0) * Tokens.sizes.lock.heightMult - Tokens.padding.extraLargeIncreased
++            width: (root.isPortrait ? lockContent.cardShort : lockContent.cardLong) - Tokens.padding.extraLargeIncreased
++            height: (root.isPortrait ? lockContent.cardLong : lockContent.cardShort) - Tokens.padding.extraLargeIncreased
+ 
+-            lock: root
+             opacity: 0
+             scale: 0
++
++            focus: true
++
++            sourceComponent: root.isPortrait ? portraitLayout : landscapeLayout
++        }
++
++        Component {
++            id: landscapeLayout
++
++            Content {
++                lock: root
++                lockHeight: root.shortEdge
++            }
++        }
++
++        Component {
++            id: portraitLayout
++
++            PortraitContent {
++                lock: root
++                lockHeight: root.shortEdge
++            }
+         }
+     }
+ }
+diff -ruN a/modules/lock/Media.qml b/modules/lock/Media.qml
+--- a/modules/lock/Media.qml	2026-12-30 22:15:55.419507436 -0600
++++ b/modules/lock/Media.qml	2026-12-30 22:14:00.688805410 -0600
+@@ -15,7 +15,12 @@
+ 
+     required property var lock
+ 
+-    implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
++    // Portrait pairs this with the resource gauges in a row that shouldn't eat
++    // the height the modules above it need, and this padding is what sets the
++    // floor for how short it can get.
++    property int contentPadding: Tokens.padding.extraLarge
++
++    implicitHeight: layout.implicitHeight + contentPadding * 2
+     radius: Tokens.rounding.extraLarge
+     color: Colours.tPalette.surfaceContainer
+ 
+@@ -52,7 +57,7 @@
+         anchors.left: parent.left
+         anchors.right: parent.right
+         anchors.verticalCenter: parent.verticalCenter
+-        anchors.margins: Tokens.padding.extraLarge
++        anchors.margins: root.contentPadding
+         spacing: Tokens.spacing.extraSmall
+ 
+         StyledText {
+diff -ruN a/modules/lock/PortraitContent.qml b/modules/lock/PortraitContent.qml
+--- a/modules/lock/PortraitContent.qml	1969-12-31 18:00:00.000000000 -0600
++++ b/modules/lock/PortraitContent.qml	2026-12-30 22:14:23.870737361 -0600
+@@ -0,0 +1,72 @@
++import QtQuick
++import QtQuick.Layouts
++import Caelestia.Config
++import qs.components
++import Caelestia.Scheme
++
++ColumnLayout {
++    id: root
++
++    required property var lock
++    required property real lockHeight
++
++    spacing: Tokens.spacing.small
++
++    WeatherInfo {
++        Layout.fillWidth: true
++        rootHeight: root.height
++    }
++
++    Center {
++        Layout.fillWidth: true
++        Layout.topMargin: Tokens.spacing.extraLargeIncreased
++        Layout.bottomMargin: Tokens.spacing.extraLarge
++
++        isPortrait: true
++        lock: root.lock
++        lockHeight: root.lockHeight
++    }
++
++    RowLayout {
++        Layout.fillWidth: true
++        Layout.fillHeight: true
++        spacing: Tokens.spacing.medium
++
++        Fetch {
++            Layout.fillWidth: true
++            Layout.fillHeight: true
++            rootHeight: root.height
++        }
++
++        StyledRect {
++            Layout.fillWidth: true
++            Layout.fillHeight: true
++
++            bottomRightRadius: Tokens.rounding.extraLarge
++            radius: Tokens.rounding.medium
++            color: Colours.tPalette.surfaceContainer
++
++            NotifDock {
++                lock: root.lock
++            }
++        }
++    }
++
++    RowLayout {
++        Layout.fillWidth: true
++        Layout.preferredHeight: implicitHeight
++        spacing: Tokens.spacing.medium
++
++        Media {
++            Layout.fillWidth: true
++            Layout.fillHeight: true
++            contentPadding: Tokens.padding.large
++            lock: root.lock
++        }
++
++        Resources {
++            Layout.fillWidth: true
++            Layout.fillHeight: true
++        }
++    }
++}
